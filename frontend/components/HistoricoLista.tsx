@@ -1,9 +1,17 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useSoundSystem } from "@/contexts/SoundContext";
 import { editarAudio, excluirAudio } from "@/services/audioActionsService";
+import {
+  baixarAudio,
+  baixarAudios,
+  buscarDadosExportacao,
+  calcularResumoExportacao,
+  exportarMetadados,
+  type FormatoExportacao,
+} from "@/services/audioService";
 import {
   listarAudiosComRotulos,
   type AudioComRotulos,
@@ -41,6 +49,27 @@ function IconeMusica({ className = "w-4 h-4" }: { className?: string }) {
         strokeWidth={2}
         d="M9 19V6l12-3v13M9 19c0 1.105-1.343 2-3 2s-3-.895-3-2 1.343-2 3-2 3 .895 3 2zm12-3c0 1.105-1.343 2-3 2s-3-.895-3-2 1.343-2 3-2 3 .895 3 2zM9 10l12-3"
       />
+    </svg>
+  );
+}
+
+function IconeDownload({ className = "w-4 h-4" }: { className?: string }) {
+  return (
+    <svg className={className} fill="none" stroke="currentColor" viewBox="0 0 24 24">
+      <path
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        strokeWidth={1.8}
+        d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"
+      />
+    </svg>
+  );
+}
+function Spinner({ className = "w-4 h-4" }: { className?: string }) {
+  return (
+    <svg className={`${className} animate-spin`} fill="none" viewBox="0 0 24 24" aria-hidden="true">
+      <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
+      <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v4a4 4 0 00-4 4H4z" />
     </svg>
   );
 }
@@ -107,6 +136,13 @@ export default function HistoricoLista({ onTotalChange }: HistoricoListaProps) {
   const [idEditando, setIdEditando] = useState<string | null>(null);
   const [nomeEditado, setNomeEditado] = useState("");
   const [idEmAcao, setIdEmAcao] = useState<string | null>(null);
+
+  const [sucesso, setSucesso] = useState<string | null>(null);
+  const [formatoExportando, setFormatoExportando] =
+    useState<FormatoExportacao | null>(null);
+  const [idBaixando, setIdBaixando] = useState<string | null>(null);
+  const [selecionados, setSelecionados] = useState<Set<string>>(new Set());
+  const [progressoLote, setProgressoLote] = useState<string | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -155,8 +191,123 @@ export default function HistoricoLista({ onTotalChange }: HistoricoListaProps) {
     if (idEditando) inputRef.current?.select();
   }, [idEditando]);
 
+  const audiosSelecionados = useMemo(
+    () => audios.filter((a) => selecionados.has(a.id)),
+    [audios, selecionados]
+  );
+  const resumoTotal = useMemo(() => calcularResumoExportacao(audios), [audios]);
+  const resumoSelecao = useMemo(
+    () => calcularResumoExportacao(audiosSelecionados),
+    [audiosSelecionados]
+  );
+  const exportando =
+    formatoExportando !== null || idBaixando !== null || progressoLote !== null;
+  const todosSelecionados =
+    audios.length > 0 && audiosSelecionados.length === audios.length;
+  const semSelecao = audiosSelecionados.length === 0;
+
+  function alternarSelecao(id: string) {
+    setSelecionados((atuais) => {
+      const novo = new Set(atuais);
+      if (novo.has(id)) novo.delete(id);
+      else novo.add(id);
+      return novo;
+    });
+  }
+
+  function alternarTodos() {
+    setSelecionados(
+      todosSelecionados ? new Set() : new Set(audios.map((a) => a.id))
+    );
+  }
+
+  async function baixarSelecionados() {
+    const alvo = audiosSelecionados;
+    if (alvo.length === 0) return;
+
+    setErro(null);
+    setSucesso(null);
+    setProgressoLote(`Baixando 0 de ${alvo.length}...`);
+
+    try {
+      const { baixados, falhas } = await baixarAudios(alvo, (feitos, total) =>
+        setProgressoLote(`Baixando ${feitos} de ${total}...`)
+      );
+
+      if (falhas.length > 0) {
+        setErro(
+          `Não foi possível baixar ${falhas.length} ${
+            falhas.length === 1 ? "arquivo" : "arquivos"
+          }: ${falhas.join(", ")}.`
+        );
+        void playSound("error");
+      }
+      if (baixados > 0) {
+        setSucesso(
+          `${baixados} ${baixados === 1 ? "áudio baixado" : "áudios baixados"} com sucesso.`
+        );
+        if (falhas.length === 0) void playSound("success");
+      }
+    } catch (error) {
+      setErro(error instanceof Error ? error.message : "Erro ao baixar os áudios.");
+      void playSound("error");
+    } finally {
+      setProgressoLote(null);
+    }
+  }
+
+  async function exportar(formato: FormatoExportacao) {
+    setErro(null);
+    setSucesso(null);
+    setFormatoExportando(formato);
+    try {
+      // Rebusca para exportar o estado mais recente dos rótulos
+      const dadosAtuais = (await buscarDadosExportacao()).filter((a) =>
+        selecionados.has(a.id)
+      );
+      if (dadosAtuais.length === 0) {
+        throw new Error("Os áudios selecionados não existem mais.");
+      }
+      const nomeArquivo = exportarMetadados(formato, dadosAtuais);
+      const { totalArquivos, totalRotulos } =
+        calcularResumoExportacao(dadosAtuais);
+      setSucesso(
+        `"${nomeArquivo}" gerado com ${totalArquivos} ${
+          totalArquivos === 1 ? "arquivo" : "arquivos"
+        } e ${totalRotulos} ${totalRotulos === 1 ? "rótulo" : "rótulos"}.`
+      );
+      void playSound("success");
+    } catch (error) {
+      setErro(
+        error instanceof Error
+          ? error.message
+          : `Erro ao exportar em ${formato.toUpperCase()}.`
+      );
+      void playSound("error");
+    } finally {
+      setFormatoExportando(null);
+    }
+  }
+
+  async function baixar(audio: AudioComRotulos) {
+    setErro(null);
+    setSucesso(null);
+    setIdBaixando(audio.id);
+    try {
+      await baixarAudio(audio);
+      setSucesso(`Download de "${audio.nomeOriginal}" iniciado.`);
+      void playSound("success");
+    } catch (error) {
+      setErro(error instanceof Error ? error.message : "Erro ao baixar o áudio.");
+      void playSound("error");
+    } finally {
+      setIdBaixando(null);
+    }
+  }
+
   function iniciarEdicao(audio: AudioComRotulos) {
     setErro(null);
+    setSucesso(null);
     setIdEditando(audio.id);
     setNomeEditado(audio.nomeOriginal);
   }
@@ -234,6 +385,96 @@ export default function HistoricoLista({ onTotalChange }: HistoricoListaProps) {
         </div>
       </header>
 
+      <div className="mx-5 mb-4 flex flex-col gap-3 px-4 py-3 rounded-lg border border-[#E2E8F0] bg-slate-50/60">
+        <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-1">
+          <p className="text-xs text-[#64748B]">
+            {carregando ? (
+              "Carregando resumo..."
+            ) : (
+              <>
+                <span className="font-semibold text-slate-700">Total:</span>{" "}
+                {resumoTotal.totalArquivos}{" "}
+                {resumoTotal.totalArquivos === 1 ? "arquivo" : "arquivos"} ·{" "}
+                {resumoTotal.totalRotulos}{" "}
+                {resumoTotal.totalRotulos === 1 ? "rótulo" : "rótulos"}
+              </>
+            )}
+          </p>
+          {!carregando && (
+            <p className="text-xs text-[#64748B]" aria-live="polite">
+              <span className="font-semibold text-[#4F46E5]">
+                Resumo da exportação:
+              </span>{" "}
+              {semSelecao ? (
+                "nenhum áudio selecionado"
+              ) : (
+                <>
+                  <strong className="text-slate-800">
+                    {resumoSelecao.totalArquivos}
+                  </strong>{" "}
+                  {resumoSelecao.totalArquivos === 1 ? "arquivo" : "arquivos"} ·{" "}
+                  <strong className="text-slate-800">
+                    {resumoSelecao.totalRotulos}
+                  </strong>{" "}
+                  {resumoSelecao.totalRotulos === 1
+                    ? "rótulo vinculado"
+                    : "rótulos vinculados"}
+                </>
+              )}
+            </p>
+          )}
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          {(["json", "csv"] as const).map((formato) => (
+            <button
+              key={formato}
+              type="button"
+              disabled={carregando || semSelecao || exportando}
+              onClick={() => void exportar(formato)}
+              className="inline-flex items-center gap-1.5 h-8 px-3 text-xs font-medium text-[#4F46E5] bg-white hover:bg-indigo-50 border border-[#E2E8F0] rounded-lg transition-colors cursor-pointer focus:outline-none focus:ring-2 focus:ring-[#4F46E5] focus:ring-offset-1 disabled:opacity-40 disabled:cursor-not-allowed"
+            >
+              {formatoExportando === formato ? (
+                <Spinner className="w-3.5 h-3.5" />
+              ) : (
+                <IconeDownload className="w-3.5 h-3.5" />
+              )}
+              {formatoExportando === formato
+                ? "Gerando..."
+                : `Exportar ${formato.toUpperCase()}`}
+            </button>
+          ))}
+
+          <button
+            type="button"
+            disabled={carregando || semSelecao || exportando}
+            onClick={() => void baixarSelecionados()}
+            className="inline-flex items-center gap-1.5 h-8 px-3 text-xs font-medium text-white bg-[#4F46E5] hover:bg-[#4338CA] rounded-lg shadow-sm transition-colors cursor-pointer focus:outline-none focus:ring-2 focus:ring-[#4F46E5] focus:ring-offset-1 disabled:opacity-40 disabled:cursor-not-allowed"
+          >
+            {progressoLote ? (
+              <Spinner className="w-3.5 h-3.5" />
+            ) : (
+              <IconeDownload className="w-3.5 h-3.5" />
+            )}
+            {progressoLote ??
+              (semSelecao
+                ? "Baixar áudios"
+                : `Baixar ${audiosSelecionados.length} ${
+                    audiosSelecionados.length === 1 ? "áudio" : "áudios"
+                  }`)}
+          </button>
+        </div>
+      </div>
+
+      {sucesso && (
+        <div
+          role="status"
+          className="mx-5 mb-4 px-3 py-2 text-xs rounded-lg bg-emerald-50 text-emerald-700 border border-emerald-200"
+        >
+          {sucesso}
+        </div>
+      )}
+
       {erro && (
         <div
           role="alert"
@@ -246,7 +487,17 @@ export default function HistoricoLista({ onTotalChange }: HistoricoListaProps) {
       <div
         className={`hidden border-y border-[#E2E8F0] bg-slate-50/60 px-5 py-2.5 text-[11px] font-bold tracking-wider text-gray-400 uppercase ${GRID_COLUNAS}`}
       >
-        <span>Nome original</span>
+        <label className="inline-flex items-center gap-3 cursor-pointer">
+          <input
+            type="checkbox"
+            checked={todosSelecionados}
+            disabled={audios.length === 0 || exportando}
+            onChange={alternarTodos}
+            aria-label="Selecionar todos os áudios"
+            className="w-4 h-4 accent-[#4F46E5] cursor-pointer"
+          />
+          Nome original
+        </label>
         <span>Data de envio</span>
         <span>Rótulos</span>
         <span className="text-right">Ações</span>
@@ -268,7 +519,8 @@ export default function HistoricoLista({ onTotalChange }: HistoricoListaProps) {
       <ul className="m-0 p-0 list-none divide-y divide-[#E2E8F0] border-t border-[#E2E8F0] md:border-t-0">
         {audios.map((audio) => {
           const editando = idEditando === audio.id;
-          const ocupado = idEmAcao === audio.id;
+          const baixando = idBaixando === audio.id;
+          const ocupado = idEmAcao === audio.id || baixando;
 
           return (
             <li
@@ -276,6 +528,14 @@ export default function HistoricoLista({ onTotalChange }: HistoricoListaProps) {
               className={`flex flex-col gap-3 px-5 py-4 transition-colors hover:bg-slate-50/50 ${GRID_COLUNAS}`}
             >
               <div className="flex items-center gap-3 min-w-0">
+                <input
+                  type="checkbox"
+                  checked={selecionados.has(audio.id)}
+                  disabled={exportando}
+                  onChange={() => alternarSelecao(audio.id)}
+                  aria-label={`Selecionar ${audio.nomeOriginal}`}
+                  className="w-4 h-4 shrink-0 accent-[#4F46E5] cursor-pointer"
+                />
                 <div className="text-[#4F46E5] bg-indigo-50 p-2 rounded-lg shrink-0">
                   <IconeMusica />
                 </div>
@@ -353,6 +613,16 @@ export default function HistoricoLista({ onTotalChange }: HistoricoListaProps) {
                         <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.8} d="M7 7h.01M7 3h5a1.99 1.99 0 011.414.586l7 7a2 2 0 010 2.828l-5 5a2 2 0 01-2.828 0l-7-7A2 2 0 013 12V7a4 4 0 014-4z" />
                       </svg>
                       Rotular
+                    </button>
+                    <button
+                      type="button"
+                      title="Baixar áudio"
+                      aria-label={`Baixar ${audio.nomeOriginal}`}
+                      disabled={ocupado || exportando}
+                      onClick={() => void baixar(audio)}
+                      className={`${BTN_ICONE} text-[#4F46E5] hover:bg-indigo-50`}
+                    >
+                      {baixando ? <Spinner /> : <IconeDownload />}
                     </button>
                     <button
                       type="button"
