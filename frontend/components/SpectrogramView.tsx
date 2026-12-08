@@ -2,6 +2,11 @@
 
 import { useEffect, useRef, useState } from "react";
 import { analisarAudio, AnaliseAudio } from "@/lib/spectrogram";
+import {
+  temRegiao,
+  type RegiaoEspectrograma,
+  type RotuloRegistro,
+} from "@/services/rotuloService";
 import styles from "./rotulacao.module.css";
 
 interface SpectrogramViewProps {
@@ -9,13 +14,32 @@ interface SpectrogramViewProps {
   tempoAtual: number;
   duracao: number;
   onBuscar: (tempo: number) => void;
+  rotulos: RotuloRegistro[];
+  regiaoNova: RegiaoEspectrograma | null;
+  rotuloSelecionadoId: string | null;
+  onMarcarRegiao: (regiao: RegiaoEspectrograma) => void;
+  onSelecionarRotulo: (rotulo: RotuloRegistro) => void;
 }
+
+interface Arrasto {
+  x0: number;
+  y0: number;
+  x1: number;
+  y1: number;
+}
+
+const LIMITE_ARRASTO = 5;
 
 export default function SpectrogramView({
   audioUrl,
   tempoAtual,
   duracao,
   onBuscar,
+  rotulos,
+  regiaoNova,
+  rotuloSelecionadoId,
+  onMarcarRegiao,
+  onSelecionarRotulo,
 }: SpectrogramViewProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const containerRef = useRef<HTMLDivElement>(null);
@@ -24,6 +48,7 @@ export default function SpectrogramView({
   const [largura, setLargura] = useState(0);
   const [altura, setAltura] = useState(0);
   const [khzMax, setKhzMax] = useState<number>(10);
+  const [arrasto, setArrasto] = useState<Arrasto | null>(null);
 
   useEffect(() => {
     const controle = new AbortController();
@@ -118,11 +143,67 @@ export default function SpectrogramView({
     }
   }, [analise, largura, altura, duracaoTotal, khzMax]);
 
-  const aoClicar = (e: React.MouseEvent<HTMLDivElement>) => {
-    if (!duracaoTotal) return;
+  const maxHz = khzMax * 1000;
+
+  const pontoNoEspectro = (e: React.PointerEvent<HTMLDivElement>) => {
     const rect = e.currentTarget.getBoundingClientRect();
-    const fracao = Math.min(1, Math.max(0, (e.clientX - rect.left) / rect.width));
-    onBuscar(fracao * duracaoTotal);
+    return {
+      rect,
+      x: Math.min(rect.width, Math.max(0, e.clientX - rect.left)),
+      y: Math.min(rect.height, Math.max(0, e.clientY - rect.top)),
+    };
+  };
+
+  const aoPressionar = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (e.button !== 0 || !analise || !duracaoTotal) return;
+    const { x, y } = pontoNoEspectro(e);
+    e.currentTarget.setPointerCapture(e.pointerId);
+    setArrasto({ x0: x, y0: y, x1: x, y1: y });
+  };
+
+  const aoMover = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (!arrasto) return;
+    const { x, y } = pontoNoEspectro(e);
+    setArrasto({ ...arrasto, x1: x, y1: y });
+  };
+
+  const aoSoltar = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (!arrasto) return;
+    const { rect, x, y } = pontoNoEspectro(e);
+    const a = { ...arrasto, x1: x, y1: y };
+    setArrasto(null);
+
+    const larg = Math.abs(a.x1 - a.x0);
+    const alt = Math.abs(a.y1 - a.y0);
+
+    if (larg < LIMITE_ARRASTO && alt < LIMITE_ARRASTO) {
+      onBuscar((a.x1 / rect.width) * duracaoTotal);
+      return;
+    }
+    if (larg < LIMITE_ARRASTO || alt < LIMITE_ARRASTO) return;
+
+    const xMin = Math.min(a.x0, a.x1);
+    const xMax = Math.max(a.x0, a.x1);
+    const yMin = Math.min(a.y0, a.y1);
+    const yMax = Math.max(a.y0, a.y1);
+
+    onMarcarRegiao({
+      tempoInicio: (xMin / rect.width) * duracaoTotal,
+      tempoFim: (xMax / rect.width) * duracaoTotal,
+      freqMaxHz: (1 - yMin / rect.height) * maxHz,
+      freqMinHz: (1 - yMax / rect.height) * maxHz,
+    });
+  };
+
+  const estiloCaixa = (r: RegiaoEspectrograma): React.CSSProperties | null => {
+    if (!duracaoTotal || r.freqMinHz >= maxHz) return null;
+    const topoHz = Math.min(r.freqMaxHz, maxHz);
+    return {
+      left: `${(r.tempoInicio / duracaoTotal) * 100}%`,
+      width: `${((r.tempoFim - r.tempoInicio) / duracaoTotal) * 100}%`,
+      top: `${(1 - topoHz / maxHz) * 100}%`,
+      height: `${((topoHz - r.freqMinHz) / maxHz) * 100}%`,
+    };
   };
 
   const posicao = duracaoTotal > 0 ? Math.min(1, tempoAtual / duracaoTotal) : 0;
@@ -152,8 +233,11 @@ export default function SpectrogramView({
       <div
         ref={containerRef}
         className={styles.espectro}
-        onClick={aoClicar}
-        title="Clique para ir até este ponto"
+        onPointerDown={aoPressionar}
+        onPointerMove={aoMover}
+        onPointerUp={aoSoltar}
+        onPointerCancel={() => setArrasto(null)}
+        title="Clique para ir até este ponto. Arraste para marcar um pio."
       >
         <canvas ref={canvasRef} className={styles.canvas} />
 
@@ -165,6 +249,48 @@ export default function SpectrogramView({
           <div role="alert" className={`${styles.estado} ${styles.estadoErro}`}>
             {erro} A reprodução continua disponível no player.
           </div>
+        )}
+
+        {analise &&
+          rotulos.filter(temRegiao).map((rotulo) => {
+            const estilo = estiloCaixa(rotulo);
+            if (!estilo) return null;
+            const ativo = rotuloSelecionadoId === rotulo.id;
+            return (
+              <button
+                key={rotulo.id}
+                type="button"
+                style={estilo}
+                title={`${rotulo.texto} — clique para editar no formulário abaixo`}
+                aria-label={`Rótulo ${rotulo.texto}: editar`}
+                className={`${styles.caixa} ${
+                  rotulo.certeza === "incerta" ? styles.caixaIncerta : ""
+                } ${ativo ? styles.caixaAtiva : ""}`}
+                onPointerDown={(e) => e.stopPropagation()}
+                onClick={() => onSelecionarRotulo(rotulo)}
+              >
+                <span className={styles.caixaTexto}>{rotulo.texto}</span>
+              </button>
+            );
+          })}
+
+        {regiaoNova && estiloCaixa(regiaoNova) && (
+          <div
+            className={`${styles.caixa} ${styles.caixaRascunho}`}
+            style={estiloCaixa(regiaoNova) ?? undefined}
+          />
+        )}
+
+        {arrasto && (
+          <div
+            className={`${styles.caixa} ${styles.caixaRascunho}`}
+            style={{
+              left: Math.min(arrasto.x0, arrasto.x1),
+              top: Math.min(arrasto.y0, arrasto.y1),
+              width: Math.abs(arrasto.x1 - arrasto.x0),
+              height: Math.abs(arrasto.y1 - arrasto.y0),
+            }}
+          />
         )}
 
         {analise && (

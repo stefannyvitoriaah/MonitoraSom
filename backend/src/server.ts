@@ -214,6 +214,92 @@ app.put('/api/audios/:id', async (req, res) => {
   }
 });
 
+// Validação dos dados de um rótulo
+const TIPOS = ['chamado', 'canto'];
+const CERTEZAS = ['certa', 'incerta'];
+const COMPLETUDES = ['completo', 'incompleto'];
+const CAMPOS_REGIAO = ['tempoInicio', 'tempoFim', 'freqMinHz', 'freqMaxHz'] as const;
+
+type DadosRotuloValidados = {
+  texto?: string;
+  tipo?: string;
+  certeza?: string;
+  completo?: string;
+  comentario?: string;
+  tempoInicio?: number | null;
+  tempoFim?: number | null;
+  freqMinHz?: number | null;
+  freqMaxHz?: number | null;
+};
+
+function lerDadosRotulo(
+  body: Record<string, unknown> | undefined,
+  exigirTexto: boolean
+): { dados?: DadosRotuloValidados; erro?: string } {
+  const b = body ?? {};
+  const dados: DadosRotuloValidados = {};
+
+  if (b.texto !== undefined || exigirTexto) {
+    if (typeof b.texto !== 'string' || !b.texto.trim()) {
+      return { erro: 'O campo "texto" é obrigatório e não pode estar vazio.' };
+    }
+    dados.texto = b.texto.trim();
+  }
+
+  if (b.tipo !== undefined) {
+    if (typeof b.tipo !== 'string' || !TIPOS.includes(b.tipo)) {
+      return { erro: 'O campo "tipo" deve ser "chamado" ou "canto".' };
+    }
+    dados.tipo = b.tipo;
+  }
+  if (b.certeza !== undefined) {
+    if (typeof b.certeza !== 'string' || !CERTEZAS.includes(b.certeza)) {
+      return { erro: 'O campo "certeza" deve ser "certa" ou "incerta".' };
+    }
+    dados.certeza = b.certeza;
+  }
+  if (b.completo !== undefined) {
+    if (typeof b.completo !== 'string' || !COMPLETUDES.includes(b.completo)) {
+      return { erro: 'O campo "completo" deve ser "completo" ou "incompleto".' };
+    }
+    dados.completo = b.completo;
+  }
+  if (b.comentario !== undefined) {
+    if (typeof b.comentario !== 'string') {
+      return { erro: 'O campo "comentario" deve ser um texto.' };
+    }
+    dados.comentario = b.comentario.trim();
+  }
+
+  //Caixinha
+  const enviouRegiao = CAMPOS_REGIAO.some((c) => b[c] !== undefined);
+  if (enviouRegiao) {
+    const valores = CAMPOS_REGIAO.map((c) => b[c]);
+    if (valores.every((v) => v === null)) {
+      dados.tempoInicio = null;
+      dados.tempoFim = null;
+      dados.freqMinHz = null;
+      dados.freqMaxHz = null;
+    } else {
+      if (!valores.every((v) => typeof v === 'number' && Number.isFinite(v) && v >= 0)) {
+        return {
+          erro: 'A caixinha precisa de tempoInicio, tempoFim, freqMinHz e freqMaxHz numéricos (>= 0).'
+        };
+      }
+      const [tempoInicio, tempoFim, freqMinHz, freqMaxHz] = valores as number[];
+      if (tempoInicio >= tempoFim || freqMinHz >= freqMaxHz) {
+        return { erro: 'A caixinha precisa ter início < fim e frequência mínima < máxima.' };
+      }
+      dados.tempoInicio = tempoInicio;
+      dados.tempoFim = tempoFim;
+      dados.freqMinHz = freqMinHz;
+      dados.freqMaxHz = freqMaxHz;
+    }
+  }
+
+  return { dados };
+}
+
 // ==========================================
 // Rotas CRUD de Rótulos (Issue #55)
 // ==========================================
@@ -259,7 +345,8 @@ app.post('/api/audios/:audioId/rotulos', async (req, res) => {
 
     const novoRotulo = await prisma.rotulo.create({
       data: {
-        texto: texto.trim(),
+        ...dados,
+        texto: dados.texto as string,
         audioId
       }
     });
@@ -294,9 +381,7 @@ app.put('/api/rotulos/:id', async (req, res) => {
 
     const rotuloAtualizado = await prisma.rotulo.update({
       where: { id },
-      data: {
-        texto: texto.trim()
-      }
+      data: dados
     });
 
     return res.status(200).json({

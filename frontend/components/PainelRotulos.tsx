@@ -1,6 +1,6 @@
 "use client";
 
-import type { RotuloRegistro } from "@/services/rotuloService";
+import { temRegiao, type RotuloRegistro } from "@/services/rotuloService";
 import styles from "./rotulacao.module.css";
 
 interface PainelRotulosProps {
@@ -42,7 +42,16 @@ export default function PainelRotulos({
         <ul className={styles.chips}>
           {rotulos.map((rotulo) => (
             <li key={rotulo.id} className={styles.chip}>
-              <span>{rotulo.texto}</span>
+              <span
+                title={
+                  temRegiao(rotulo)
+                    ? `Marcado no espectrograma a partir de ${rotulo.tempoInicio.toFixed(1)} s`
+                    : undefined
+                }
+              >
+                {rotulo.texto}
+                {temRegiao(rotulo) && ` · ${rotulo.tempoInicio.toFixed(1)}s`}
+              </span>
               <button
                 type="button"
                 title="Excluir rótulo"

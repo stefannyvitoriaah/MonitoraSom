@@ -3,17 +3,23 @@
 import { FormEvent, useId, useState } from "react";
 import styles from "./rotulacao.module.css";
 
-export type TipoVocalizacao = "chamado" | "canto";
-export type CertezaIdentificacao = "incerta" | "certa";
-export type CompletudeRotulacao = "incompleto" | "completo";
+import {
+  formatarRegiao,
+  temRegiao,
+  type CertezaIdentificacao,
+  type CompletudeRotulacao,
+  type DadosRotulo,
+  type RegiaoEspectrograma,
+  type RotuloRegistro,
+  type TipoVocalizacao,
+} from "@/services/rotuloService";
 
-export interface DadosRotulo {
-  texto: string;
-  tipo: TipoVocalizacao;
-  certeza: CertezaIdentificacao;
-  completo: CompletudeRotulacao;
-  comentario: string;
-}
+export type {
+  CertezaIdentificacao,
+  CompletudeRotulacao,
+  DadosRotulo,
+  TipoVocalizacao,
+};
 
 export interface OpcaoAudio {
   id: string;
@@ -28,7 +34,15 @@ interface FormularioRotulacaoProps {
   anteriorNaoRotuladoId: string | null;
   proximoNaoRotuladoId: string | null;
   onSelecionarAudio: (id: string) => void;
-  onAdicionar: (dados: DadosRotulo) => Promise<void>;
+  regiaoNova: RegiaoEspectrograma | null;
+  rotuloEmEdicao: RotuloRegistro | null;
+  onAdicionar: (
+    dados: DadosRotulo,
+    regiao?: RegiaoEspectrograma
+  ) => Promise<void>;
+  onAtualizar: (id: string, dados: DadosRotulo) => Promise<void>;
+  onExcluir: (rotulo: RotuloRegistro) => void;
+  onLimparSelecao: () => void;
 }
 
 type DestinoAuto = "proximo" | "proximoSemRotulo";
@@ -41,7 +55,12 @@ export default function FormularioRotulacao({
   anteriorNaoRotuladoId,
   proximoNaoRotuladoId,
   onSelecionarAudio,
+  regiaoNova,
+  rotuloEmEdicao,
   onAdicionar,
+  onAtualizar,
+  onExcluir,
+  onLimparSelecao,
 }: FormularioRotulacaoProps) {
   const uid = useId();
   const idAudio = `${uid}-audio`;
@@ -61,15 +80,29 @@ export default function FormularioRotulacao({
   const [enviando, setEnviando] = useState(false);
   const [erro, setErro] = useState<string | null>(null);
 
-  // Ao trocar de áudio (pelo formulário ou pela barra lateral), limpa o que foi
-  // digitado para não rotular o áudio novo com o texto do anterior.
-  // tipo / certeza / completo continuam como estavam para agilizar a rotulação.
   const [audioAnterior, setAudioAnterior] = useState(audioAtualId);
   if (audioAnterior !== audioAtualId) {
     setAudioAnterior(audioAtualId);
     setTexto("");
     setComentario("");
     setErro(null);
+  }
+
+  const idEdicao = rotuloEmEdicao?.id ?? null;
+  const [idEdicaoAnterior, setIdEdicaoAnterior] = useState<string | null>(idEdicao);
+  if (idEdicaoAnterior !== idEdicao) {
+    setIdEdicaoAnterior(idEdicao);
+    setErro(null);
+    if (rotuloEmEdicao) {
+      setTexto(rotuloEmEdicao.texto);
+      setTipo(rotuloEmEdicao.tipo);
+      setCerteza(rotuloEmEdicao.certeza);
+      setCompleto(rotuloEmEdicao.completo);
+      setComentario(rotuloEmEdicao.comentario);
+    } else {
+      setTexto("");
+      setComentario("");
+    }
   }
 
   const enviar = async (evento: FormEvent<HTMLFormElement>) => {
@@ -80,17 +113,22 @@ export default function FormularioRotulacao({
     setErro(null);
     setEnviando(true);
     try {
-      await onAdicionar({
+      const dados: DadosRotulo = {
         texto: textoLimpo,
         tipo,
         certeza,
         completo,
         comentario: comentario.trim(),
-      });
+      };
+      if (rotuloEmEdicao) {
+        await onAtualizar(rotuloEmEdicao.id, dados);
+      } else {
+        await onAdicionar(dados, regiaoNova ?? undefined);
+      }
       setTexto("");
       setComentario("");
 
-      if (avancarAuto) {
+      if (!rotuloEmEdicao && avancarAuto) {
         const destino =
           destinoAuto === "proximo" ? proximoId : proximoNaoRotuladoId;
         if (destino) onSelecionarAudio(destino);
@@ -137,6 +175,38 @@ export default function FormularioRotulacao({
         >
           Próximo sem rótulo ⏭
         </button>
+      </div>
+
+      {}
+      <div
+        className={`${styles.selecao} ${
+          erro ? styles.selecaoErro : !rotuloEmEdicao && !regiaoNova ? styles.selecaoVazia : ""
+        }`}
+        role={erro ? "alert" : undefined}
+      >
+        <span className={styles.selecaoTexto}>
+          {erro
+            ? erro
+            : rotuloEmEdicao
+              ? `Editando "${rotuloEmEdicao.texto}"${
+                  temRegiao(rotuloEmEdicao)
+                    ? ` · ${formatarRegiao(rotuloEmEdicao)}`
+                    : ""
+                }`
+              : regiaoNova
+                ? `Caixinha marcada · ${formatarRegiao(regiaoNova)}`
+                : "Arraste no espectrograma para marcar um pio"}
+        </span>
+        {!erro && (rotuloEmEdicao || regiaoNova) && (
+          <button
+            type="button"
+            className={styles.botaoLink}
+            disabled={enviando}
+            onClick={onLimparSelecao}
+          >
+            {rotuloEmEdicao ? "Cancelar edição" : "Remover caixinha"}
+          </button>
+        )}
       </div>
 
       <div className={styles.grade}>
@@ -236,39 +306,53 @@ export default function FormularioRotulacao({
         </div>
 
         <div className={styles.acao}>
-          <label className={styles.auto}>
-            <input
-              type="checkbox"
-              checked={avancarAuto}
-              onChange={(e) => setAvancarAuto(e.target.checked)}
-            />
-            Avançar
-          </label>
-          <select
-            className={styles.selectPequeno}
-            aria-label="Para onde avançar depois de adicionar"
-            value={destinoAuto}
-            disabled={!avancarAuto}
-            onChange={(e) => setDestinoAuto(e.target.value as DestinoAuto)}
-          >
-            <option value="proximoSemRotulo">Próx. sem rótulo</option>
-            <option value="proximo">Próximo</option>
-          </select>
+          {rotuloEmEdicao ? (
+            <button
+              type="button"
+              className={styles.botaoPerigo}
+              disabled={enviando}
+              onClick={() => onExcluir(rotuloEmEdicao)}
+            >
+              Excluir
+            </button>
+          ) : (
+            <>
+              <label className={styles.auto}>
+                <input
+                  type="checkbox"
+                  checked={avancarAuto}
+                  onChange={(e) => setAvancarAuto(e.target.checked)}
+                />
+                Avançar
+              </label>
+              <select
+                className={styles.selectPequeno}
+                aria-label="Para onde avançar depois de adicionar"
+                value={destinoAuto}
+                disabled={!avancarAuto}
+                onChange={(e) => setDestinoAuto(e.target.value as DestinoAuto)}
+              >
+                <option value="proximoSemRotulo">Próx. sem rótulo</option>
+                <option value="proximo">Próximo</option>
+              </select>
+            </>
+          )}
           <button
             type="submit"
             className={styles.adicionar}
             disabled={enviando || !texto.trim()}
           >
-            {enviando ? "Adicionando..." : "Adicionar rótulo"}
+            {enviando
+              ? rotuloEmEdicao
+                ? "Salvando..."
+                : "Adicionando..."
+              : rotuloEmEdicao
+                ? "Salvar alterações"
+                : "Adicionar rótulo"}
           </button>
         </div>
       </div>
 
-      {erro && (
-        <div role="alert" className={styles.erro}>
-          {erro}
-        </div>
-      )}
     </form>
   );
 }
