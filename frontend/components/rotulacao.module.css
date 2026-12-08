@@ -67,8 +67,9 @@
   border-radius: 10px;
   overflow: hidden;
   background: #0f172a;
-  cursor: pointer;
+  cursor: crosshair;
   user-select: none;
+  touch-action: none;
 }
 .canvas {
   position: absolute;
@@ -518,4 +519,117 @@
   background: #eef2ff;
   border: 1px solid #c7d2fe;
   border-radius: 6px;
+}
+
+/* Caixinhas no espectrograma */
+.caixa {
+  position: absolute;
+  padding: 0;
+  border: 2px solid #4ade80;
+  background: rgba(74, 222, 128, 0.14);
+  border-radius: 3px;
+  cursor: pointer;
+  overflow: hidden;
+  text-align: left;
+}
+.caixa:hover,
+.caixa:focus-visible {
+  background: rgba(74, 222, 128, 0.28);
+  outline: none;
+}
+.caixaIncerta {
+  border-color: #fbbf24;
+  border-style: dashed;
+  background: rgba(251, 191, 36, 0.14);
+}
+.caixaIncerta:hover,
+.caixaIncerta:focus-visible {
+  background: rgba(251, 191, 36, 0.28);
+}
+.caixaAtiva {
+  box-shadow: 0 0 0 2px #fff;
+}
+.caixaRascunho {
+  border-color: #fff;
+  border-style: dashed;
+  background: rgba(255, 255, 255, 0.12);
+  pointer-events: none;
+}
+.caixaTexto {
+  display: block;
+  max-width: 100%;
+  padding: 0 4px;
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 14px;
+  color: #fff;
+  background: rgba(15, 23, 42, 0.7);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Faixa do formulário: caixinha marcada / rótulo em edição */
+.selecao {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+  box-sizing: border-box;
+  height: 26px;
+  padding: 0 8px;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  color: #4f46e5;
+  background: #eef2ff;
+  border: 1px solid #c7d2fe;
+  border-radius: 8px;
+}
+.selecaoVazia {
+  color: #94a3b8;
+  background: #f8fafc;
+  border-color: #e2e8f0;
+}
+.selecaoErro {
+  color: #b91c1c;
+  background: #fef2f2;
+  border-color: #fecaca;
+}
+.selecaoTexto {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.botaoLink {
+  flex: none;
+  font-size: 11px;
+  font-weight: 600;
+  color: #4f46e5;
+  background: transparent;
+  border: 0;
+  cursor: pointer;
+}
+.botaoLink:hover {
+  text-decoration: underline;
+}
+.botaoPerigo {
+  flex: none;
+  height: 28px;
+  padding: 0 12px;
+  font-size: 12px;
+  font-weight: 600;
+  color: #b91c1c;
+  background: #fff;
+  border: 1px solid #fecaca;
+  border-radius: 8px;
+  cursor: pointer;
+}
+.botaoPerigo:hover:not(:disabled) {
+  background: #fef2f2;
+}
+.botaoPerigo:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
 }

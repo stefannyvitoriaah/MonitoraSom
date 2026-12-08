@@ -1,20 +1,21 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import FormularioRotulacao, {
-  type DadosRotulo,
-} from "@/components/FormularioRotulacao";
+import FormularioRotulacao from "@/components/FormularioRotulacao";
 import PainelRotulos from "@/components/PainelRotulos";
 import VisualizadorAudio from "@/components/VisualizadorAudio";
 import { useSoundSystem } from "@/contexts/SoundContext";
 import styles from "./rotulacao.module.css";
 import {
+  atualizarRotulo,
   criarRotulo,
   excluirRotulo,
   listarAudiosComRotulos,
   listarRotulos,
   montarUrlAudio,
-  RotuloRegistro,
+  type DadosRotulo,
+  type RegiaoEspectrograma,
+  type RotuloRegistro,
 } from "@/services/rotuloService";
 
 interface RotulacaoWorkspaceProps {
@@ -48,6 +49,11 @@ export default function RotulacaoWorkspace({
   } | null>(null);
   const [erroExclusao, setErroExclusao] = useState<string | null>(null);
   const [idExcluindo, setIdExcluindo] = useState<string | null>(null);
+  const [selecao, setSelecao] = useState<{
+    audioId: string;
+    regiaoNova: RegiaoEspectrograma | null;
+    rotuloId: string | null;
+  } | null>(null);
 
   useEffect(() => {
     let ativo = true;
@@ -102,6 +108,10 @@ export default function RotulacaoWorkspace({
 
   const rotulos =
     rotulosDados?.audioId === audioId ? rotulosDados.itens : null;
+  const selecaoAtual = selecao?.audioId === audioId ? selecao : null;
+  const regiaoNova = selecaoAtual?.regiaoNova ?? null;
+  const rotuloEmEdicao =
+    rotulos?.find((r) => r.id === selecaoAtual?.rotuloId) ?? null;
   const mensagemErroRotulos =
     erroExclusao ??
     (erroRotulos?.audioId === audioId ? erroRotulos.mensagem : null);
@@ -128,6 +138,7 @@ export default function RotulacaoWorkspace({
     setIdExcluindo(rotulo.id);
     try {
       await excluirRotulo(rotulo.id);
+      setSelecao((s) => (s?.rotuloId === rotulo.id ? null : s));
       setRotulosDados((d) =>
         d && d.audioId === audioId
           ? { ...d, itens: d.itens.filter((r) => r.id !== rotulo.id) }
@@ -144,14 +155,36 @@ export default function RotulacaoWorkspace({
     }
   };
 
-  const adicionar = async (dados: DadosRotulo) => {
+  // Cria um rótulo; com "regiao" ele também fica marcado no espectrograma.
+  const criar = async (dados: DadosRotulo, regiao?: RegiaoEspectrograma) => {
     setErroExclusao(null);
     try {
-      const novo = await criarRotulo(audioId, dados.texto);
+      const novo = await criarRotulo(audioId, dados, regiao);
       setRotulosDados((d) =>
         d && d.audioId === audioId ? { ...d, itens: [...d.itens, novo] } : d
       );
       ajustarTotal(audioId, 1);
+      setSelecao(null);
+      void playSound("success");
+    } catch (error) {
+      void playSound("error");
+      throw error;
+    }
+  };
+
+  const adicionar = (dados: DadosRotulo, regiao?: RegiaoEspectrograma) =>
+    criar(dados, regiao);
+
+  const atualizar = async (id: string, dados: DadosRotulo) => {
+    setErroExclusao(null);
+    try {
+      const atualizado = await atualizarRotulo(id, dados);
+      setRotulosDados((d) =>
+        d && d.audioId === audioId
+          ? { ...d, itens: d.itens.map((r) => (r.id === id ? atualizado : r)) }
+          : d
+      );
+      setSelecao(null);
       void playSound("success");
     } catch (error) {
       void playSound("error");
@@ -224,6 +257,15 @@ export default function RotulacaoWorkspace({
       <VisualizadorAudio
         key={atual.id}
         audioUrl={montarUrlAudio(atual.caminhoServidor)}
+        rotulos={rotulos ?? []}
+        regiaoNova={regiaoNova}
+        rotuloSelecionadoId={rotuloEmEdicao?.id ?? null}
+        onMarcarRegiao={(regiao) =>
+          setSelecao({ audioId, regiaoNova: regiao, rotuloId: null })
+        }
+        onSelecionarRotulo={(r) =>
+          setSelecao({ audioId, regiaoNova: null, rotuloId: r.id })
+        }
       />
 
       <FormularioRotulacao
@@ -234,7 +276,12 @@ export default function RotulacaoWorkspace({
         anteriorNaoRotuladoId={vizinho(-1, true)}
         proximoNaoRotuladoId={vizinho(1, true)}
         onSelecionarAudio={selecionar}
+        regiaoNova={regiaoNova}
+        rotuloEmEdicao={rotuloEmEdicao}
         onAdicionar={adicionar}
+        onAtualizar={atualizar}
+        onExcluir={(r) => void remover(r)}
+        onLimparSelecao={() => setSelecao(null)}
       />
 
       <PainelRotulos
