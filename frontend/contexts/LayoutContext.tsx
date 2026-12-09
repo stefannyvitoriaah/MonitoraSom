@@ -68,6 +68,14 @@ export function LayoutProvider({ children }: { children: ReactNode }) {
       setAnimar(false);
       if (window.innerWidth < 1024) {
         setSidebarAberta(false);
+        return;
+      }
+      try {
+        setSidebarAberta(
+          window.localStorage.getItem(SIDEBAR_STORAGE_KEY) === "true"
+        );
+      } catch {
+        setSidebarAberta(false);
       }
     }
 
@@ -107,6 +115,12 @@ export function LayoutProvider({ children }: { children: ReactNode }) {
     }
   }, []);
 
+  const fecharSidebarNoMobile = useCallback(() => {
+    if (window.innerWidth >= 1024) return;
+    setAnimar(true);
+    setSidebarAberta(false);
+  }, []);
+
   const setPageTitle = useCallback(
     (title: string) => {
       setCustomTitle({ path: pathname, value: title });
@@ -132,7 +146,11 @@ export function LayoutProvider({ children }: { children: ReactNode }) {
       <LiquidGlassSvgFilters />
 
       <div className="monitorasom-ambient-bg relative flex h-screen overflow-hidden">
-        <Sidebar aberta={sidebarAberta} animar={animar} />
+        <Sidebar
+          aberta={sidebarAberta}
+          animar={animar}
+          onNavegar={fecharSidebarNoMobile}
+        />
 
         {/* Backdrop apenas no mobile quando a sidebar estiver sobreposta */}
         <div
@@ -147,15 +165,16 @@ export function LayoutProvider({ children }: { children: ReactNode }) {
 
         <div className="relative flex flex-1 flex-col min-w-0">
           {/* Barra superior em Liquid Glass */}
-          <header className="liquid-glass-bar relative z-30 h-16 shrink-0 flex items-center justify-between px-6">
-            <div className="flex items-center gap-3.5 min-w-0">
+          <header className="liquid-glass-bar relative z-30 h-16 shrink-0 flex items-center justify-between gap-3 px-3 sm:px-6">
+            <div className="flex items-center gap-2.5 sm:gap-3.5 min-w-0">
               <GlassButton
                 type="button"
                 variant="ghost"
                 size="icon"
                 onClick={alternarSidebar}
-                aria-label="Alternar menu lateral"
+                aria-label={sidebarAberta ? "Recolher menu lateral" : "Expandir menu lateral"}
                 aria-expanded={sidebarAberta}
+                aria-controls="menu-lateral"
                 className="shrink-0"
               >
                 <span className="flex flex-col justify-center items-center w-5 h-5 gap-1.5">
@@ -175,7 +194,7 @@ export function LayoutProvider({ children }: { children: ReactNode }) {
 
               <span
                 key={currentTitle}
-                className="liquid-title-enter text-[17px] font-semibold text-slate-700 tracking-tight truncate"
+                className="liquid-title-enter text-base sm:text-[17px] font-semibold text-slate-700 tracking-tight truncate"
               >
                 {currentTitle}
               </span>

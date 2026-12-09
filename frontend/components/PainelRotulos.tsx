@@ -1,6 +1,7 @@
 "use client";
 
 import { temRegiao, type RotuloRegistro } from "@/services/rotuloService";
+import { GlassButton, GlassSkeleton } from "@/components/expo-glass-effect";
 import styles from "./rotulacao.module.css";
 
 interface PainelRotulosProps {
@@ -8,6 +9,12 @@ interface PainelRotulosProps {
   erro: string | null;
   idExcluindo: string | null;
   onRemover: (rotulo: RotuloRegistro) => void;
+}
+
+function focarCampoRotulo() {
+  const campo = document.querySelector<HTMLInputElement>("[data-campo-rotulo]");
+  campo?.focus();
+  campo?.scrollIntoView({ block: "nearest", behavior: "smooth" });
 }
 
 export default function PainelRotulos({
@@ -20,20 +27,36 @@ export default function PainelRotulos({
   const total = rotulos?.length ?? 0;
 
   return (
-    <div className={styles.rotulos}>
+    <section
+      aria-label="Rótulos do arquivo"
+      aria-busy={carregando}
+      className={`liquid-glass ${styles.rotulos}`}
+    >
       <div className={styles.rotulosTitulo}>
         Rótulos do arquivo
         <span className={styles.contagem}>({total})</span>
       </div>
 
-      {carregando && <span className={styles.vazio}>Carregando...</span>}
+      {carregando && (
+        <div className="flex flex-wrap gap-1.5" aria-hidden="true">
+          <GlassSkeleton className="h-6 w-20 rounded-full" />
+          <GlassSkeleton className="h-6 w-28 rounded-full" />
+          <GlassSkeleton className="h-6 w-16 rounded-full" />
+        </div>
+      )}
       {rotulos && rotulos.length === 0 && !erro && (
-        <span className={styles.vazio}>
-          Nenhum rótulo ainda. Preencha o formulário e clique em Adicionar rótulo.
-        </span>
+        <div className={styles.vazio}>
+          <span>
+            Nenhum rótulo ainda. Arraste no espectrograma para marcar um pio ou
+            preencha o formulário.
+          </span>
+          <GlassButton type="button" variant="indigo" size="sm" onClick={focarCampoRotulo}>
+            Adicionar rótulo
+          </GlassButton>
+        </div>
       )}
       {erro && (
-        <span role="alert" className={styles.vazio} style={{ color: "#b91c1c" }}>
+        <span role="alert" className={styles.erro}>
           {erro}
         </span>
       )}
@@ -41,8 +64,18 @@ export default function PainelRotulos({
       {rotulos && rotulos.length > 0 && (
         <ul className={styles.chips}>
           {rotulos.map((rotulo) => (
-            <li key={rotulo.id} className={styles.chip}>
+            <li
+              key={rotulo.id}
+              className={`liquid-badge ${
+                rotulo.certeza === "incerta"
+                  ? "liquid-badge-amber"
+                  : temRegiao(rotulo)
+                    ? "liquid-badge-cyan"
+                    : "liquid-badge-indigo"
+              } ${styles.chip} ${idExcluindo === rotulo.id ? "opacity-50" : ""}`}
+            >
               <span
+                className={styles.chipTexto}
                 title={
                   temRegiao(rotulo)
                     ? `Marcado no espectrograma a partir de ${rotulo.tempoInicio.toFixed(1)} s`
@@ -60,7 +93,7 @@ export default function PainelRotulos({
                 onClick={() => onRemover(rotulo)}
                 className={styles.chipBtn}
               >
-                <svg width="11" height="11" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <svg width="11" height="11" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
                   <path
                     strokeLinecap="round"
                     strokeLinejoin="round"
@@ -73,6 +106,6 @@ export default function PainelRotulos({
           ))}
         </ul>
       )}
-    </div>
+    </section>
   );
 }

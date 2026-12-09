@@ -3,6 +3,8 @@
 import { useRef, useState } from "react";
 import { uploadAudio, AudioRecord } from "@/services/audioService";
 import { useSoundSystem } from "@/contexts/SoundContext";
+import { useFeedback } from "@/contexts/FeedbackContext";
+import BarraProgresso from "@/components/BarraProgresso";
 
 interface AudioDropzoneProps {
   onDropFiles?: (files: FileList) => void;
@@ -15,9 +17,10 @@ export default function AudioDropzone({
 }: AudioDropzoneProps) {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const { playSound } = useSoundSystem();
+  const { sucesso, erro } = useFeedback();
   const [isDragging, setIsDragging] = useState(false);
   const [isUploading, setIsUploading] = useState(false);
-  const [statusMessage, setStatusMessage] = useState<string | null>(null);
+  const [progresso, setProgresso] = useState<{ feitos: number; total: number } | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   const processFiles = async (files: FileList) => {
@@ -26,7 +29,7 @@ export default function AudioDropzone({
     onDropFiles?.(files);
     setIsUploading(true);
     setErrorMessage(null);
-    setStatusMessage(`Enviando ${files.length} arquivo(s)...`);
+    setProgresso({ feitos: 0, total: files.length });
 
     const uploadedAudios: AudioRecord[] = [];
     const failedFiles: string[] = [];
@@ -39,38 +42,49 @@ export default function AudioDropzone({
         console.error(`Erro ao enviar ${file.name}:`, error);
         failedFiles.push(file.name);
       }
+      setProgresso((atual) =>
+        atual ? { ...atual, feitos: atual.feitos + 1 } : atual
+      );
     }
 
     setIsUploading(false);
+    setProgresso(null);
 
     if (uploadedAudios.length > 0) {
       onUploadSuccess?.(uploadedAudios);
       window.dispatchEvent(new Event("audios:atualizados"));
-      setStatusMessage(
-        `${uploadedAudios.length} arquivo(s) enviado(s) e salvo(s) com sucesso!`
+      sucesso(
+        uploadedAudios.length === 1
+          ? `"${uploadedAudios[0].nomeOriginal}" foi enviado e salvo.`
+          : `${uploadedAudios.length} arquivos foram enviados e salvos.`,
+        "Upload concluído"
       );
-      void playSound("success");
-    } else {
-      setStatusMessage(null);
+      if (failedFiles.length === 0) void playSound("success");
     }
 
     if (failedFiles.length > 0) {
-      setErrorMessage(
-        `Falha ao enviar: ${failedFiles.join(", ")}. Verifique se o backend está rodando.`
-      );
+      const mensagem = `Falha ao enviar: ${failedFiles.join(", ")}. Verifique se o backend está rodando.`;
+      setErrorMessage(mensagem);
+      erro(mensagem, "Falha no upload");
       void playSound("error");
     }
+  };
+
+  const abrirSeletor = () => {
+    if (!isUploading) fileInputRef.current?.click();
   };
 
   const handleDragOver = (e: React.DragEvent<HTMLDivElement>) => {
     e.preventDefault();
     e.stopPropagation();
-    if (!isUploading) setIsDragging(true);
+    if (!isUploading && !isDragging) setIsDragging(true);
   };
 
   const handleDragLeave = (e: React.DragEvent<HTMLDivElement>) => {
     e.preventDefault();
     e.stopPropagation();
+    const destino = e.relatedTarget as Node | null;
+    if (destino && e.currentTarget.contains(destino)) return;
     setIsDragging(false);
   };
 
@@ -91,19 +105,35 @@ export default function AudioDropzone({
     }
   };
 
+  const textoProgresso = progresso
+    ? `Enviando ${Math.min(progresso.feitos + 1, progresso.total)} de ${progresso.total}...`
+    : "Enviando...";
+
   return (
     <div className="w-full space-y-3">
       <div
-        onClick={() => !isUploading && fileInputRef.current?.click()}
+        role="button"
+        tabIndex={isUploading ? -1 : 0}
+        aria-label="Enviar áudios: arraste arquivos ou pressione Enter para selecionar"
+        aria-disabled={isUploading}
+        aria-busy={isUploading}
+        onClick={abrirSeletor}
+        onKeyDown={(e) => {
+          if (e.key === "Enter" || e.key === " ") {
+            e.preventDefault();
+            abrirSeletor();
+          }
+        }}
         onDragOver={handleDragOver}
+        onDragEnter={handleDragOver}
         onDragLeave={handleDragLeave}
         onDrop={handleDrop}
-        className={`rounded-xl p-5 border-2 border-dashed shadow-sm w-full h-87.5 flex flex-col items-center justify-center transition-all ${
+        className={`liquid-dropzone rounded-2xl p-6 w-full min-h-72 sm:h-87.5 flex flex-col items-center justify-center text-center ${
           isUploading
-            ? "border-indigo-400 bg-indigo-50/40 text-indigo-600 cursor-wait"
+            ? "liquid-dropzone-enviando"
             : isDragging
-              ? "border-indigo-500 bg-indigo-50/50 text-indigo-700 scale-[1.01] cursor-pointer"
-              : "border-gray-200 bg-white text-gray-400 hover:border-gray-300 cursor-pointer"
+              ? "liquid-dropzone-ativo cursor-copy"
+              : "cursor-pointer"
         }`}
       >
         <input
@@ -113,43 +143,51 @@ export default function AudioDropzone({
           accept="audio/*,video/*"
           onChange={handleFileInputChange}
           className="hidden"
+          tabIndex={-1}
+          aria-hidden="true"
         />
 
-        <svg
-          className="w-10 h-10 mb-2 opacity-50"
-          fill="none"
-          stroke="currentColor"
-          viewBox="0 0 24 24"
+        <div
+          aria-hidden="true"
+          className={`mb-4 flex h-16 w-16 items-center justify-center rounded-2xl liquid-glass-tinted text-[#4F46E5] transition-transform duration-300 ${
+            isDragging || isUploading ? "liquid-float" : ""
+          }`}
         >
-          <path
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            strokeWidth={1.5}
-            d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M15 13l-3-3m0 0l-3 3m3-3v12"
-          />
-        </svg>
+          <svg className="w-8 h-8" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              strokeWidth={1.5}
+              d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M15 13l-3-3m0 0l-3 3m3-3v12"
+            />
+          </svg>
+        </div>
 
-        <span className="text-sm font-medium">
+        <span className="text-sm font-semibold text-slate-800">
           {isUploading
             ? "Enviando arquivo para o servidor..."
-            : "Arraste arquivo ou clique para selecionar"}
+            : isDragging
+              ? "Solte para enviar"
+              : "Arraste arquivos ou clique para selecionar"}
         </span>
-        <span className="text-xs text-gray-400 mt-1">Espectrograma</span>
-      </div>
+        <span className="text-xs text-slate-600 mt-1">
+          Áudios ou vídeos · o espectrograma é gerado ao abrir o arquivo
+        </span>
 
-      {statusMessage && (
-        <div
-          role="status"
-          className="px-4 py-2 text-sm rounded-lg bg-green-50 text-green-700 border border-green-200"
-        >
-          {statusMessage}
-        </div>
-      )}
+        {isUploading && (
+          <BarraProgresso
+            progresso={0}
+            indeterminado
+            rotulo={textoProgresso}
+            className="max-w-xs mt-5"
+          />
+        )}
+      </div>
 
       {errorMessage && (
         <div
           role="alert"
-          className="px-4 py-2 text-sm rounded-lg bg-red-50 text-red-700 border border-red-200"
+          className="liquid-glass liquid-tint-danger liquid-title-enter px-4 py-2.5 text-sm rounded-xl text-red-700"
         >
           {errorMessage}
         </div>
