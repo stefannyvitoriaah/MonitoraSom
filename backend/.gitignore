@@ -1,4 +1,8 @@
-node_modules
+node_modules/
+dist/
+generated/
 .env
-generated
-dist
+.env.*
+!.env.example
+uploads/*
+!uploads/.gitkeep
