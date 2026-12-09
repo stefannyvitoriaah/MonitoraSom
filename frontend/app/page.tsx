@@ -15,12 +15,13 @@ function HomeConteudo() {
 
   return (
     <MainLayout>
-      <div className="h-[calc(100vh-4rem)] p-6 overflow-hidden">
-        <div
-          className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start h-full"
-          style={{ gridTemplateRows: "minmax(0, 1fr)" }}
-        >
-          <div className="hidden lg:flex lg:col-span-3 h-full flex-col">
+      <div className="p-4 sm:p-6 lg:h-[calc(100vh-4rem)] lg:overflow-hidden">
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 sm:gap-6 items-start lg:h-full lg:[grid-template-rows:minmax(0,1fr)]">
+          <div
+            className={`order-2 lg:order-none lg:col-span-4 xl:col-span-3 flex flex-col lg:h-full ${
+              audioSelecionadoId ? "h-[440px]" : "h-[520px]"
+            }`}
+          >
             <UploadsSidebar
               selectedFileId={audioSelecionadoId}
               onSelectFile={(file) => setAudioSelecionadoId(file.id)}
@@ -31,7 +32,9 @@ function HomeConteudo() {
               }
             />
           </div>
-          <div className="col-span-1 lg:col-span-9 h-full overflow-y-auto pr-1">
+          <div
+            className="order-1 lg:order-none col-span-1 lg:col-span-8 xl:col-span-9 lg:h-full lg:overflow-y-auto lg:pr-1"
+          >
             {audioSelecionadoId ? (
               <RotulacaoWorkspace
                 audioId={audioSelecionadoId}

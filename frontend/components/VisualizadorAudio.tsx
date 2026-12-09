@@ -16,6 +16,8 @@ interface VisualizadorAudioProps {
   rotuloSelecionadoId: string | null;
   onMarcarRegiao: (regiao: RegiaoEspectrograma) => void;
   onSelecionarRotulo: (rotulo: RotuloRegistro) => void;
+  onFimAudio?: () => void;
+  repeticaoBloqueada?: boolean;
 }
 
 export default function VisualizadorAudio({
@@ -25,6 +27,8 @@ export default function VisualizadorAudio({
   rotuloSelecionadoId,
   onMarcarRegiao,
   onSelecionarRotulo,
+  onFimAudio,
+  repeticaoBloqueada,
 }: VisualizadorAudioProps) {
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const [tempo, setTempo] = useState(0);
@@ -53,6 +57,8 @@ export default function VisualizadorAudio({
         src={audioUrl}
         onTempoChange={setTempo}
         onDuracaoChange={setDuracao}
+        onFim={onFimAudio}
+        repeticaoBloqueada={repeticaoBloqueada}
       />
     </div>
   );

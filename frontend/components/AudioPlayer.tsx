@@ -2,6 +2,7 @@
 
 import { RefObject, useEffect, useRef, useState } from "react";
 import { useSoundSystem } from "@/contexts/SoundContext";
+import { GlassButton, GlassSlider } from "@/components/expo-glass-effect";
 import styles from "./rotulacao.module.css";
 
 const VELOCIDADES = [0.5, 0.75, 1, 1.25, 1.5, 2];
@@ -11,6 +12,8 @@ interface AudioPlayerProps {
   src: string;
   onTempoChange: (tempo: number) => void;
   onDuracaoChange: (duracao: number) => void;
+  onFim?: () => void;
+  repeticaoBloqueada?: boolean;
 }
 
 function formatarTempo(segundos: number) {
@@ -25,12 +28,15 @@ export default function AudioPlayer({
   src,
   onTempoChange,
   onDuracaoChange,
+  onFim,
+  repeticaoBloqueada = false,
 }: AudioPlayerProps) {
   const { settings } = useSoundSystem();
 
   const [volume, setVolume] = useState(settings.volume);
   const [mudo, setMudo] = useState(settings.muted);
   const [velocidade, setVelocidade] = useState(settings.playbackRate);
+  const [repetir, setRepetir] = useState(settings.loop);
   const [tocando, setTocando] = useState(false);
   const [tempo, setTempo] = useState(0);
   const [duracao, setDuracao] = useState(0);
@@ -43,8 +49,8 @@ export default function AudioPlayer({
     audio.volume = volume / 100;
     audio.muted = mudo;
     audio.playbackRate = velocidade;
-    audio.loop = settings.loop;
-  }, [audioRef, volume, mudo, velocidade, settings.loop]);
+    audio.loop = repetir && !repeticaoBloqueada;
+  }, [audioRef, volume, mudo, velocidade, repetir, repeticaoBloqueada]);
 
   useEffect(() => {
     if (!tocando) return;
@@ -84,7 +90,8 @@ export default function AudioPlayer({
         tag === "TEXTAREA" ||
         tag === "SELECT" ||
         tag === "BUTTON" ||
-        alvo?.isContentEditable
+        alvo?.isContentEditable ||
+        alvo?.closest('[role="dialog"], [role="button"]')
       ) {
         return;
       }
@@ -109,10 +116,16 @@ export default function AudioPlayer({
     onTempoChange(valor);
   };
 
+  const alternarVelocidade = () => {
+    const indice = VELOCIDADES.indexOf(velocidade);
+    setVelocidade(VELOCIDADES[(indice + 1) % VELOCIDADES.length]);
+  };
+
   const volumeEfetivo = mudo ? 0 : volume;
+  const tempoExibido = Math.min(tempo, duracao || 0);
 
   return (
-    <div className={styles.player}>
+    <div className={`liquid-glass ${styles.player}`}>
       <audio
         ref={audioRef}
         src={src}
@@ -120,7 +133,10 @@ export default function AudioPlayer({
         autoPlay={settings.autoPlay}
         onPlay={() => setTocando(true)}
         onPause={() => setTocando(false)}
-        onEnded={() => setTocando(false)}
+        onEnded={() => {
+          setTocando(false);
+          onFim?.();
+        }}
         onError={() => setErro(true)}
         onLoadedMetadata={(e) => {
           const d = e.currentTarget.duration;
@@ -136,50 +152,58 @@ export default function AudioPlayer({
       />
 
       <div className={styles.playLinha}>
-        <button
+        <GlassButton
           type="button"
+          variant="primary"
+          size="icon"
           onClick={alternarReproducao}
           aria-label={tocando ? "Pausar" : "Reproduzir"}
+          aria-pressed={tocando}
           title={tocando ? "Pausar" : "Reproduzir"}
           className={styles.playBtn}
         >
           {tocando ? (
-            <svg width="12" height="12" fill="currentColor" viewBox="0 0 20 20">
+            <svg width="13" height="13" fill="currentColor" viewBox="0 0 20 20" aria-hidden="true">
               <path d="M6 4h3v12H6zM11 4h3v12h-3z" />
             </svg>
           ) : (
-            <svg width="12" height="12" fill="currentColor" viewBox="0 0 20 20" style={{ marginLeft: 2 }}>
+            <svg width="13" height="13" fill="currentColor" viewBox="0 0 20 20" style={{ marginLeft: 2 }} aria-hidden="true">
               <path d="M6 4l10 6-10 6z" />
             </svg>
           )}
-        </button>
+        </GlassButton>
 
-        <span className={styles.tempo}>
+        <span className={styles.tempo} aria-hidden="true">
           {formatarTempo(tempo)} / {formatarTempo(duracao)}
         </span>
 
-        <input
-          type="range"
-          aria-label="Linha do tempo"
-          min={0}
-          max={duracao || 0}
-          step={0.01}
-          value={Math.min(tempo, duracao || 0)}
-          disabled={!duracao}
-          onChange={(e) => buscar(Number(e.target.value))}
-          className={styles.range}
-        />
+        <div className={styles.range}>
+          <GlassSlider
+            size="sm"
+            min={0}
+            max={duracao || 1}
+            step={0.01}
+            value={tempoExibido}
+            disabled={!duracao}
+            onChange={buscar}
+            ariaLabel="Linha do tempo"
+            ariaValueText={`${formatarTempo(tempoExibido)} de ${formatarTempo(duracao)}`}
+          />
+        </div>
       </div>
 
       <div className={styles.grupo}>
-        <button
+        <GlassButton
           type="button"
+          variant="plain"
+          size="iconSm"
           onClick={() => setMudo((m) => !m)}
           aria-label={mudo ? "Ativar som" : "Silenciar"}
+          aria-pressed={mudo}
           title={mudo ? "Ativar som" : "Silenciar"}
-          className={styles.iconBtn}
+          className={mudo ? "text-red-600" : "text-[#475569]"}
         >
-          <svg width="14" height="14" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+          <svg width="14" height="14" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.8} d="M11 5L6 9H3v6h3l5 4V5z" />
             {mudo || volumeEfetivo === 0 ? (
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.8} d="M17 9l4 6m0-6l-4 6" />
@@ -187,39 +211,59 @@ export default function AudioPlayer({
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.8} d="M15.5 8.5a5 5 0 010 7M18 6a8.5 8.5 0 010 12" />
             )}
           </svg>
-        </button>
-        <input
-          type="range"
-          aria-label="Volume"
-          min={0}
-          max={100}
-          value={volumeEfetivo}
-          onChange={(e) => {
-            const v = Number(e.target.value);
-            setVolume(v);
-            setMudo(v === 0);
-          }}
-          className={styles.rangeVol}
-        />
-        <span className={styles.pct}>{volumeEfetivo}%</span>
+        </GlassButton>
+        <div className={styles.rangeVol}>
+          <GlassSlider
+            size="sm"
+            min={0}
+            max={100}
+            value={volumeEfetivo}
+            onChange={(v) => {
+              setVolume(v);
+              setMudo(v === 0);
+            }}
+            ariaLabel="Volume"
+            ariaValueText={`${volumeEfetivo}%`}
+          />
+        </div>
+        <span className={styles.pct} aria-hidden="true">{volumeEfetivo}%</span>
       </div>
 
       <div className={styles.grupo}>
-        <label htmlFor="velocidade-player" className={styles.legenda}>
-          Velocidade
-        </label>
-        <select
-          id="velocidade-player"
-          value={velocidade}
-          onChange={(e) => setVelocidade(Number(e.target.value))}
-          className={styles.selectPequeno}
+        <GlassButton
+          type="button"
+          variant="secondary"
+          size="sm"
+          onClick={alternarVelocidade}
+          aria-label={`Velocidade de reprodução: ${velocidade}x. Clique para alterar`}
+          title="Alterar velocidade"
+          isActive={velocidade !== 1}
+          className="min-w-[64px] tabular-nums"
         >
-          {VELOCIDADES.map((v) => (
-            <option key={v} value={v}>
-              {v}x{v === 1 ? " (Normal)" : ""}
-            </option>
-          ))}
-        </select>
+          {velocidade}x
+        </GlassButton>
+        <GlassButton
+          type="button"
+          variant="plain"
+          size="iconSm"
+          onClick={() => setRepetir((r) => !r)}
+          disabled={repeticaoBloqueada}
+          aria-label={repetir ? "Desativar repetição" : "Repetir áudio"}
+          aria-pressed={repetir && !repeticaoBloqueada}
+          title={
+            repeticaoBloqueada
+              ? "Desative \"Avançar ao fim\" para repetir o áudio"
+              : repetir
+                ? "Repetição ativada"
+                : "Repetir áudio"
+          }
+          isActive={repetir && !repeticaoBloqueada}
+          className="text-[#475569]"
+        >
+          <svg width="14" height="14" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.8} d="M17 2l4 4-4 4M3 11v-1a4 4 0 014-4h14M7 22l-4-4 4-4M21 13v1a4 4 0 01-4 4H3" />
+          </svg>
+        </GlassButton>
       </div>
 
       {erro && (

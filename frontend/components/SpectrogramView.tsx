@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { analisarAudio, AnaliseAudio } from "@/lib/spectrogram";
+import { GlassSkeleton } from "@/components/expo-glass-effect";
 import {
   temRegiao,
   type RegiaoEspectrograma,
@@ -211,12 +212,13 @@ export default function SpectrogramView({
 
   return (
     <div className={styles.espectroWrapper}>
-      <div className={styles.painelKhz} title="Ajustar escala máxima de frequência (kHz)">
+      <div className={`liquid-glass ${styles.painelKhz}`} title="Ajustar escala máxima de frequência (kHz)">
         <span className={styles.khzTitulo}>kHz</span>
         <div className={styles.khzSliderContainer}>
           <input
             type="range"
             aria-label="Escala máxima em kHz"
+            aria-valuetext={`${Math.min(khzMax, maxSlider).toFixed(1)} kHz`}
             min={1}
             max={maxSlider}
             step={0.5}
@@ -225,7 +227,7 @@ export default function SpectrogramView({
             className={styles.khzSlider}
           />
         </div>
-        <div className={styles.khzBadge}>
+        <div className={styles.khzBadge} aria-hidden="true">
           {Math.min(khzMax, maxSlider).toFixed(1)}
         </div>
       </div>
@@ -242,7 +244,16 @@ export default function SpectrogramView({
         <canvas ref={canvasRef} className={styles.canvas} />
 
         {!analise && !erro && (
-          <div className={styles.estado}>Gerando visualização...</div>
+          <>
+            <GlassSkeleton dark className="absolute inset-0 rounded-none" />
+            <div className={styles.estado} role="status">
+              <svg className="h-4 w-4 animate-spin text-cyan-300" fill="none" viewBox="0 0 24 24" aria-hidden="true">
+                <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
+                <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v4a4 4 0 00-4 4H4z" />
+              </svg>
+              Gerando espectrograma...
+            </div>
+          </>
         )}
 
         {erro && (
