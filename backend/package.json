@@ -6,6 +6,8 @@
   "type": "commonjs",
   "scripts": {
     "dev": "ts-node-dev --respawn src/server.ts",
+    "build": "prisma generate --config prisma7.config.ts && tsc -p tsconfig.build.json",
+    "start": "node dist/server.js",
     "prisma:generate": "prisma generate",
     "db:test": "tsx src/testConnection.ts",
     "test": "echo \"Error: no test specified\" && exit 1"

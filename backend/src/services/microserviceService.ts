@@ -2,6 +2,8 @@ import axios from "axios";
 import FormData from "form-data";
 import fs from "fs";
 
+const MICROSERVICE_URL = process.env.MICROSERVICE_URL || "http://microservice:8000";
+
 export async function sendAudioToMicroservice(
     filePath: string
 ) {
@@ -15,7 +17,7 @@ export async function sendAudioToMicroservice(
 
 
     const response = await axios.post(
-        "http://microservice:8000/process",
+        `${MICROSERVICE_URL}/process`,
         form,
         {
             headers: form.getHeaders()
@@ -24,4 +26,4 @@ export async function sendAudioToMicroservice(
 
 
     return response.data;
-}
+}
