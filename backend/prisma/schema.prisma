@@ -30,7 +30,6 @@ model Rotulo {
   completo   String  @default("completo")  // "completo" | "incompleto"
   comentario String  @default("")
 
-  // Caixinha no espectrograma
   tempoInicio Float?
   tempoFim    Float?
   freqMinHz   Float?
