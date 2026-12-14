@@ -11,9 +11,7 @@ model Audio {
   nomeOriginal    String
   caminhoServidor String
   dataEnvio       DateTime @default(now())
-  
-  // Relação: Um áudio pode ter vários rótulos
-  rotulos         Rotulo[] 
+  rotulos         Rotulo[]
 
   @@map("audios")
 }
@@ -22,21 +20,18 @@ model Rotulo {
   id        String   @id @default(uuid())
   texto     String
   audioId   String
-  
-  // Detalhes da identificação
-  tipo       String  @default("chamado")   // "chamado" | "canto"
-  certeza    String  @default("certa")     // "certa" | "incerta"
-  completo   String  @default("completo")  // "completo" | "incompleto"
+
+  tipo       String  @default("chamado")
+  certeza    String  @default("certa")
+  completo   String  @default("completo")
   comentario String  @default("")
 
-  // Caixinha no espectrograma
   tempoInicio Float?
   tempoFim    Float?
   freqMinHz   Float?
   freqMaxHz   Float?
 
-  // Relação: Liga o rótulo ao áudio e define a exclusão em cascata
-  audio     Audio    @relation(fields: [audioId], references: [id], onDelete: Cascade)
-  
+  audio Audio @relation(fields: [audioId], references: [id], onDelete: Cascade)
+
   @@map("rotulos")
 }
