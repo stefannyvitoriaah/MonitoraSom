@@ -3,6 +3,7 @@ const API_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:3333";
 export interface AudioAtualizado {
   id: string;
   nomeOriginal: string;
+  descricao?: string | null;
   caminhoServidor: string;
   dataEnvio: string;
   pastaId?: string | null;
@@ -21,17 +22,39 @@ export async function excluirAudio(id: string): Promise<void> {
 
 export async function editarAudio(
   id: string,
-  nomeOriginal: string
+  nomeOriginal?: string,
+  descricao?: string | null
 ): Promise<AudioAtualizado> {
+  const payload: { nomeOriginal?: string; descricao?: string | null } = {};
+  if (nomeOriginal !== undefined) payload.nomeOriginal = nomeOriginal;
+  if (descricao !== undefined) payload.descricao = descricao;
+
   const response = await fetch(`${API_URL}/api/audios/${id}`, {
     method: "PUT",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ nomeOriginal }),
+    body: JSON.stringify(payload),
   });
 
   const data = await response.json().catch(() => ({}));
   if (!response.ok) {
     throw new Error(data.error || "Falha ao atualizar o áudio.");
+  }
+  return data.audio as AudioAtualizado;
+}
+
+export async function analisarAudioComIA(
+  id: string,
+  atualizarTitulo = true
+): Promise<AudioAtualizado> {
+  const response = await fetch(`${API_URL}/api/audios/${id}/analisar`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ atualizarTitulo }),
+  });
+
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    throw new Error(data.error || "Falha ao analisar o áudio com IA.");
   }
   return data.audio as AudioAtualizado;
 }

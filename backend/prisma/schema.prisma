@@ -9,11 +9,12 @@ datasource db {
 model Audio {
   id              String   @id @default(uuid())
   nomeOriginal    String
+  descricao       String?
   caminhoServidor String
   dataEnvio       DateTime @default(now())
-  
+
   // Relação: Um áudio pode ter vários rótulos
-  rotulos         Rotulo[] 
+  rotulos         Rotulo[]
 
   @@map("audios")
 }
@@ -22,7 +23,7 @@ model Rotulo {
   id        String   @id @default(uuid())
   texto     String
   audioId   String
-  
+
   // Detalhes da identificação
   tipo       String  @default("chamado")   // "chamado" | "canto"
   certeza    String  @default("certa")     // "certa" | "incerta"
@@ -37,6 +38,6 @@ model Rotulo {
 
   // Relação: Liga o rótulo ao áudio e define a exclusão em cascata
   audio     Audio    @relation(fields: [audioId], references: [id], onDelete: Cascade)
-  
+
   @@map("rotulos")
 }

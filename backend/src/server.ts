@@ -1,10 +1,11 @@
-
 import "dotenv/config";
 import express from 'express';
 import cors from 'cors';
 import multer from 'multer';
 import path from 'path';
 import fs from 'fs';
+import axios from 'axios';
+import FormData from 'form-data';
 import { PrismaClient } from '@prisma/client';
 import { PrismaPg } from '@prisma/adapter-pg';
 
@@ -15,6 +16,7 @@ const prisma = new PrismaClient({ adapter });
 
 const app = express();
 const port = process.env.PORT || 3333;
+const MICROSERVICE_URL = process.env.MICROSERVICE_URL || 'http://microservice:8000';
 
 app.use(cors());
 app.use(express.json());
@@ -40,6 +42,35 @@ const storage = multer.diskStorage({
 
 const upload = multer({ storage });
 
+interface ResultadoAnaliseIA {
+  titulo: string;
+  descricao: string;
+  modelo?: string;
+}
+
+async function analisarArquivoComIA(
+  caminhoAbsoluto: string,
+  nomeArquivo: string
+): Promise<ResultadoAnaliseIA> {
+  const form = new FormData();
+  form.append('arquivo', fs.createReadStream(caminhoAbsoluto), {
+    filename: nomeArquivo,
+  });
+
+  const response = await axios.post<ResultadoAnaliseIA>(
+    `${MICROSERVICE_URL}/api/analisar-audio`,
+    form,
+    {
+      headers: form.getHeaders(),
+      timeout: 90000,
+      maxBodyLength: Infinity,
+      maxContentLength: Infinity,
+    }
+  );
+
+  return response.data;
+}
+
 app.get('/', (req, res) => {
   res.json({ message: 'API do MonitoraSom rodando perfeitamente!' });
 });
@@ -55,6 +86,12 @@ app.get('/api/audios', async (req, res) => {
             OR: [
               {
                 nomeOriginal: {
+                  contains: search,
+                  mode: 'insensitive'
+                }
+              },
+              {
+                descricao: {
                   contains: search,
                   mode: 'insensitive'
                 }
@@ -121,24 +158,108 @@ app.post('/api/audios', upload.single('file'), async (req, res) => {
       });
     }
 
-    const nomeOriginal = req.body.nomeOriginal || req.file.originalname;
+    const tituloInformado =
+      typeof req.body.nomeOriginal === 'string' ? req.body.nomeOriginal.trim() : '';
+    let nomeOriginal = tituloInformado || req.file.originalname;
+    let descricao: string | null = null;
+    let iaAnalisada = false;
+
     const caminhoServidor = `uploads/${req.file.filename}`;
+
+    // Analisa o áudio automaticamente via microserviço de IA com fallback seguro
+    try {
+      const analise = await analisarArquivoComIA(req.file.path, req.file.originalname);
+      if (!tituloInformado && analise.titulo?.trim()) {
+        nomeOriginal = analise.titulo.trim();
+      }
+      if (analise.descricao?.trim()) {
+        descricao = analise.descricao.trim();
+      }
+      iaAnalisada = true;
+    } catch (iaError) {
+      console.warn(
+        'Análise automática de IA indisponível neste upload (mantendo fallback):',
+        iaError instanceof Error ? iaError.message : iaError
+      );
+    }
 
     const novoAudio = await prisma.audio.create({
       data: {
         nomeOriginal,
+        descricao,
         caminhoServidor
       }
     });
 
     return res.status(201).json({
-      message: 'Arquivo recebido e registrado com sucesso!',
-      audio: novoAudio
+      message: iaAnalisada
+        ? 'Arquivo recebido, analisado pela IA e registrado com sucesso!'
+        : 'Arquivo recebido e registrado com sucesso!',
+      audio: novoAudio,
+      iaAnalisada
     });
   } catch (error) {
     console.error('Erro ao realizar upload do áudio:', error);
     return res.status(500).json({
       error: 'Erro interno do servidor ao salvar o arquivo.'
+    });
+  }
+});
+
+app.post('/api/audios/:id/analisar', async (req, res) => {
+  try {
+    const { id } = req.params;
+    const atualizarTitulo = req.body?.atualizarTitulo !== false;
+
+    const audio = await prisma.audio.findUnique({
+      where: { id },
+      include: { rotulos: true }
+    });
+
+    if (!audio) {
+      return res.status(404).json({ error: 'Áudio não encontrado.' });
+    }
+
+    const caminhoAbsoluto = path.resolve(__dirname, '..', audio.caminhoServidor);
+    if (!fs.existsSync(caminhoAbsoluto)) {
+      return res.status(404).json({
+        error: 'Arquivo físico do áudio não encontrado no servidor.'
+      });
+    }
+
+    const analise = await analisarArquivoComIA(
+      caminhoAbsoluto,
+      path.basename(caminhoAbsoluto)
+    );
+
+    const dadosAtualizacao: { nomeOriginal?: string; descricao: string } = {
+      descricao: analise.descricao.trim()
+    };
+
+    if (atualizarTitulo && analise.titulo?.trim()) {
+      dadosAtualizacao.nomeOriginal = analise.titulo.trim();
+    }
+
+    const audioAtualizado = await prisma.audio.update({
+      where: { id },
+      data: dadosAtualizacao,
+      include: { rotulos: true }
+    });
+
+    return res.status(200).json({
+      message: 'Áudio analisado pela IA com sucesso!',
+      audio: audioAtualizado
+    });
+  } catch (error) {
+    console.error('Erro ao analisar áudio com IA:', error);
+    if (axios.isAxiosError(error)) {
+      const detail =
+        (error.response?.data as { detail?: string } | undefined)?.detail ||
+        'Microserviço de IA indisponível ou sem chave configurada.';
+      return res.status(error.response?.status || 502).json({ error: detail });
+    }
+    return res.status(500).json({
+      error: 'Erro interno do servidor ao analisar o áudio com IA.'
     });
   }
 });
@@ -159,6 +280,14 @@ app.delete('/api/audios/:id', async (req, res) => {
       where: { id }
     });
 
+    // Remove também o arquivo físico do disco para não acumular arquivos órfãos
+    const caminhoAbsoluto = path.resolve(__dirname, '..', audio.caminhoServidor);
+    if (caminhoAbsoluto.startsWith(uploadDir) && fs.existsSync(caminhoAbsoluto)) {
+      fs.promises.unlink(caminhoAbsoluto).catch((err) => {
+        console.warn('Não foi possível remover o arquivo físico:', err);
+      });
+    }
+
     return res.status(200).json({
       message: 'Áudio e rótulos vinculados excluídos com sucesso!'
     });
@@ -173,11 +302,30 @@ app.delete('/api/audios/:id', async (req, res) => {
 app.put('/api/audios/:id', async (req, res) => {
   try {
     const { id } = req.params;
-    const { nomeOriginal } = req.body;
+    const { nomeOriginal, descricao } = req.body as {
+      nomeOriginal?: string;
+      descricao?: string | null;
+    };
 
-    if (!nomeOriginal) {
+    const dadosAtualizacao: { nomeOriginal?: string; descricao?: string | null } = {};
+
+    if (nomeOriginal !== undefined) {
+      if (typeof nomeOriginal !== 'string' || !nomeOriginal.trim()) {
+        return res.status(400).json({
+          error: 'O campo nomeOriginal não pode estar vazio.'
+        });
+      }
+      dadosAtualizacao.nomeOriginal = nomeOriginal.trim();
+    }
+
+    if (descricao !== undefined) {
+      dadosAtualizacao.descricao =
+        typeof descricao === 'string' ? descricao.trim() || null : null;
+    }
+
+    if (Object.keys(dadosAtualizacao).length === 0) {
       return res.status(400).json({
-        error: 'O campo nomeOriginal é obrigatório para a atualização.'
+        error: 'Informe ao menos nomeOriginal ou descricao para atualizar o áudio.'
       });
     }
 
@@ -191,9 +339,8 @@ app.put('/api/audios/:id', async (req, res) => {
 
     const audioAtualizado = await prisma.audio.update({
       where: { id },
-      data: {
-        nomeOriginal
-      }
+      data: dadosAtualizacao,
+      include: { rotulos: true }
     });
 
     return res.status(200).json({

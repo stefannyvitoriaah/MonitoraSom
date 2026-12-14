@@ -575,4 +575,85 @@
   .playLinha { flex-basis: 100%; }
   .painelKhz { width: 44px; padding: 8px 4px; }
   .cabecalho { flex-wrap: wrap; }
+
+  /* Card da Análise de IA (Issue #78) */
+.iaCard {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  flex: none;
+  padding: 10px 12px;
+  border-radius: 16px;
+}
+
+.iaTopo {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.iaTituloGrupo {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.iaTitulo {
+  font-size: 12px;
+  font-weight: 600;
+  color: #0f172a;
+}
+
+.iaAcoes {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.iaConteudo {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+}
+
+.iaDescricao {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.45;
+  color: #334155;
+  white-space: pre-wrap;
+  max-height: 54px;
+  overflow-y: auto;
+  width: 100%;
+}
+
+.iaDescricaoExpandida {
+  max-height: 220px;
+}
+
+.iaVazio {
+  margin: 0;
+  font-size: 11px;
+  color: #64748b;
+}
+
+.iaEditor {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.iaTextarea {
+  width: 100%;
+  min-height: 76px;
+  padding: 8px 10px;
+  font-size: 12px;
+  line-height: 1.45;
+  resize: vertical;
+  border-radius: 12px !important;
+}
 }
