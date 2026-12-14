@@ -1,7 +1,7 @@
 "use client";
 
-import { Suspense, useState } from "react";
-import { useSearchParams } from "next/navigation";
+import { Suspense, useCallback, useState } from "react";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import MainLayout from "@/components/mainlayout";
 import UploadsSidebar from "@/components/loaded";
 import AudioDropzone from "@/components/dragaudio";
@@ -9,8 +9,28 @@ import RotulacaoWorkspace from "@/components/RotulacaoWorkspace";
 
 function HomeConteudo() {
   const searchParams = useSearchParams();
+  const router = useRouter();
+  const pathname = usePathname();
+
   const [audioSelecionadoId, setAudioSelecionadoId] = useState<string | null>(
     () => searchParams.get("audio")
+  );
+
+  const selecionarAudio = useCallback(
+    (id: string | null) => {
+      setAudioSelecionadoId(id);
+      const params = new URLSearchParams(searchParams.toString());
+      if (id) {
+        params.set("audio", id);
+      } else {
+        params.delete("audio");
+      }
+      const query = params.toString();
+      router.replace(query ? `${pathname}?${query}` : pathname, {
+        scroll: false,
+      });
+    },
+    [pathname, router, searchParams]
   );
 
   return (
@@ -24,11 +44,9 @@ function HomeConteudo() {
           >
             <UploadsSidebar
               selectedFileId={audioSelecionadoId}
-              onSelectFile={(file) => setAudioSelecionadoId(file.id)}
+              onSelectFile={(file) => selecionarAudio(file.id)}
               onFileDeleted={(file) =>
-                setAudioSelecionadoId((atual) =>
-                  atual === file.id ? null : atual
-                )
+                selecionarAudio(audioSelecionadoId === file.id ? null : audioSelecionadoId)
               }
             />
           </div>
@@ -38,8 +56,8 @@ function HomeConteudo() {
             {audioSelecionadoId ? (
               <RotulacaoWorkspace
                 audioId={audioSelecionadoId}
-                onSelecionarAudio={setAudioSelecionadoId}
-                onFechar={() => setAudioSelecionadoId(null)}
+                onSelecionarAudio={(id) => selecionarAudio(id)}
+                onFechar={() => selecionarAudio(null)}
               />
             ) : (
               <AudioDropzone />
