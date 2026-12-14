@@ -1,0 +1,42 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+model Audio {
+  id              String   @id @default(uuid())
+  nomeOriginal    String
+  descricao       String?
+  caminhoServidor String
+  dataEnvio       DateTime @default(now())
+
+  // Relação: Um áudio pode ter vários rótulos
+  rotulos         Rotulo[]
+
+  @@map("audios")
+}
+
+model Rotulo {
+  id        String   @id @default(uuid())
+  texto     String
+  audioId   String
+
+  // Detalhes da identificação
+  tipo       String  @default("chamado")   // "chamado" | "canto"
+  certeza    String  @default("certa")     // "certa" | "incerta"
+  completo   String  @default("completo")  // "completo" | "incompleto"
+  comentario String  @default("")
+
+  tempoInicio Float?
+  tempoFim    Float?
+  freqMinHz   Float?
+  freqMaxHz   Float?
+
+  // Relação: Liga o rótulo ao áudio e define a exclusão em cascata
+  audio     Audio    @relation(fields: [audioId], references: [id], onDelete: Cascade)
+
+  @@map("rotulos")
+}
