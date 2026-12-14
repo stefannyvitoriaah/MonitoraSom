@@ -18,7 +18,22 @@ const app = express();
 const port = process.env.PORT || 3333;
 const MICROSERVICE_URL = process.env.MICROSERVICE_URL || 'http://microservice:8000';
 
-app.use(cors());
+const corsOriginsEnv = process.env.CORS_ORIGIN?.trim();
+const allowedOrigins = corsOriginsEnv
+  ? corsOriginsEnv.split(',').map((o) => o.trim()).filter(Boolean)
+  : null;
+
+app.use(
+  cors({
+    origin: (origin, callback) => {
+      if (!origin || !allowedOrigins || allowedOrigins.includes('*') || allowedOrigins.includes(origin)) {
+        return callback(null, true);
+      }
+      return callback(new Error(`Origem não permitida pelo CORS: ${origin}`));
+    },
+  })
+);
+
 app.use(express.json());
 
 const uploadDir = path.resolve(__dirname, '..', 'uploads');
