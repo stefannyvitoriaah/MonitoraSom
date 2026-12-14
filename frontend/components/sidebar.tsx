@@ -7,6 +7,7 @@ import { usePathname } from "next/navigation";
 interface SidebarProps {
   aberta: boolean;
   animar: boolean;
+  onNavegar?: () => void;
 }
 
 interface PillMetrics {
@@ -15,11 +16,12 @@ interface PillMetrics {
   width: number;
   height: number;
   visible: boolean;
+  instantaneo: boolean;
 }
 
 type NavKey = "rotulacao" | "historico" | "configuracoes";
 
-export default function Sidebar({ aberta, animar }: SidebarProps) {
+export default function Sidebar({ aberta, animar, onNavegar }: SidebarProps) {
   const pathname = usePathname();
 
   const activeKey: NavKey | null =
@@ -44,6 +46,7 @@ export default function Sidebar({ aberta, animar }: SidebarProps) {
     width: 0,
     height: 0,
     visible: false,
+    instantaneo: true,
   });
   const [isMoving, setIsMoving] = useState(false);
   const prevKeyRef = useRef<NavKey | null>(activeKey);
@@ -60,13 +63,14 @@ export default function Sidebar({ aberta, animar }: SidebarProps) {
     const navRect = navEl.getBoundingClientRect();
     const activeRect = activeEl.getBoundingClientRect();
 
-    setPill({
+    setPill((prev) => ({
       top: activeRect.top - navRect.top,
       left: activeRect.left - navRect.left,
       width: activeRect.width,
       height: activeRect.height,
       visible: true,
-    });
+      instantaneo: !prev.visible,
+    }));
   }, [activeKey]);
 
   useLayoutEffect(() => {
@@ -110,11 +114,13 @@ export default function Sidebar({ aberta, animar }: SidebarProps) {
     } ${
       isActive
         ? "text-[#4F46E5] font-semibold"
-        : "text-[#64748B] font-medium hover:text-slate-900 hover:bg-white/55"
+        : "text-[#475569] font-medium hover:text-slate-900 hover:bg-white/55"
     }`;
 
   return (
     <aside
+      id="menu-lateral"
+      aria-label="Menu lateral"
       onTransitionEnd={measurePill}
       className={`
         liquid-glass-sidebar
@@ -160,6 +166,7 @@ export default function Sidebar({ aberta, animar }: SidebarProps) {
 
         <nav
           ref={navRef}
+          aria-label="Navegação principal"
           className={`relative flex flex-col mt-2 ${
             aberta ? "px-4 py-4 gap-5" : "px-2 py-2 gap-3"
           }`}
@@ -174,6 +181,7 @@ export default function Sidebar({ aberta, animar }: SidebarProps) {
               top: 0,
               left: 0,
               opacity: pill.visible ? 1 : 0,
+              transition: pill.instantaneo ? "none" : undefined,
               width: `${pill.width}px`,
               height: `${pill.height}px`,
               transform: `translate3d(${pill.left}px, ${pill.top}px, 0) ${
@@ -184,13 +192,14 @@ export default function Sidebar({ aberta, animar }: SidebarProps) {
 
           <div className="flex flex-col gap-2">
             <div
-              className={`flex items-center justify-between text-[11px] font-bold text-slate-400 tracking-wider px-2 transition-all duration-300 overflow-hidden ${
+              className={`flex items-center justify-between text-[11px] font-bold text-slate-500 tracking-wider px-2 transition-all duration-300 overflow-hidden ${
                 aberta ? "max-h-6 opacity-100 mb-0.5" : "max-h-0 opacity-0"
               }`}
             >
               <span>ANOTAÇÃO</span>
               <svg
-                className="w-3 h-3 text-slate-400"
+                aria-hidden="true"
+                className="w-3 h-3 text-slate-500"
                 fill="none"
                 stroke="currentColor"
                 viewBox="0 0 24 24"
@@ -210,11 +219,15 @@ export default function Sidebar({ aberta, animar }: SidebarProps) {
               }}
               href="/"
               title="Rotulação (Página Principal)"
+              aria-label={aberta ? undefined : "Rotulação"}
+              aria-current={activeKey === "rotulacao" ? "page" : undefined}
+              onClick={onNavegar}
               className={getItemClasses(activeKey === "rotulacao")}
             >
               <img
                 src="/frequencia-azul.svg"
-                alt="Rotulação"
+                alt=""
+                aria-hidden="true"
                 className={`shrink-0 transition-transform duration-300 ${
                   aberta ? "h-5 w-5" : "h-6 w-auto"
                 } ${activeKey === "rotulacao" ? "scale-105" : ""}`}
@@ -228,9 +241,13 @@ export default function Sidebar({ aberta, animar }: SidebarProps) {
               }}
               href="/historico"
               title="Histórico de Áudios"
+              aria-label={aberta ? undefined : "Histórico"}
+              aria-current={activeKey === "historico" ? "page" : undefined}
+              onClick={onNavegar}
               className={getItemClasses(activeKey === "historico")}
             >
               <svg
+                aria-hidden="true"
                 className={`h-5 w-5 shrink-0 transition-transform duration-300 ${
                   activeKey === "historico"
                     ? "text-[#4F46E5] scale-105"
@@ -257,7 +274,7 @@ export default function Sidebar({ aberta, animar }: SidebarProps) {
 
           <div className="flex flex-col gap-2">
             <div
-              className={`flex items-center justify-between text-[11px] font-bold text-slate-400 tracking-wider px-2 transition-all duration-300 overflow-hidden ${
+              className={`flex items-center justify-between text-[11px] font-bold text-slate-500 tracking-wider px-2 transition-all duration-300 overflow-hidden ${
                 aberta ? "max-h-6 opacity-100 mb-0.5" : "max-h-0 opacity-0"
               }`}
             >
@@ -270,9 +287,13 @@ export default function Sidebar({ aberta, animar }: SidebarProps) {
               }}
               href="/configuracoes"
               title="Configurações Gerais"
+              aria-label={aberta ? undefined : "Configurações"}
+              aria-current={activeKey === "configuracoes" ? "page" : undefined}
+              onClick={onNavegar}
               className={getItemClasses(activeKey === "configuracoes")}
             >
               <svg
+                aria-hidden="true"
                 className={`h-5 w-5 shrink-0 transition-transform duration-300 ${
                   activeKey === "configuracoes"
                     ? "text-[#4F46E5] rotate-45"

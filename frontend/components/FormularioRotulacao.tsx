@@ -2,18 +2,25 @@
 
 import { FormEvent, useId, useState } from "react";
 import styles from "./rotulacao.module.css";
+import { GlassButton, GlassSwitch } from "@/components/expo-glass-effect";
 
-export type TipoVocalizacao = "chamado" | "canto";
-export type CertezaIdentificacao = "incerta" | "certa";
-export type CompletudeRotulacao = "incompleto" | "completo";
+import {
+  formatarRegiao,
+  temRegiao,
+  type CertezaIdentificacao,
+  type CompletudeRotulacao,
+  type DadosRotulo,
+  type RegiaoEspectrograma,
+  type RotuloRegistro,
+  type TipoVocalizacao,
+} from "@/services/rotuloService";
 
-export interface DadosRotulo {
-  texto: string;
-  tipo: TipoVocalizacao;
-  certeza: CertezaIdentificacao;
-  completo: CompletudeRotulacao;
-  comentario: string;
-}
+export type {
+  CertezaIdentificacao,
+  CompletudeRotulacao,
+  DadosRotulo,
+  TipoVocalizacao,
+};
 
 export interface OpcaoAudio {
   id: string;
@@ -28,10 +35,22 @@ interface FormularioRotulacaoProps {
   anteriorNaoRotuladoId: string | null;
   proximoNaoRotuladoId: string | null;
   onSelecionarAudio: (id: string) => void;
-  onAdicionar: (dados: DadosRotulo) => Promise<void>;
+  regiaoNova: RegiaoEspectrograma | null;
+  rotuloEmEdicao: RotuloRegistro | null;
+  onAdicionar: (
+    dados: DadosRotulo,
+    regiao?: RegiaoEspectrograma
+  ) => Promise<void>;
+  onAtualizar: (id: string, dados: DadosRotulo) => Promise<void>;
+  onExcluir: (rotulo: RotuloRegistro) => void;
+  onLimparSelecao: () => void;
+  avancarAuto: boolean;
+  onAvancarAutoChange: (valor: boolean) => void;
+  destinoAuto: DestinoAuto;
+  onDestinoAutoChange: (valor: DestinoAuto) => void;
 }
 
-type DestinoAuto = "proximo" | "proximoSemRotulo";
+export type DestinoAuto = "proximo" | "proximoSemRotulo";
 
 export default function FormularioRotulacao({
   audios,
@@ -41,7 +60,16 @@ export default function FormularioRotulacao({
   anteriorNaoRotuladoId,
   proximoNaoRotuladoId,
   onSelecionarAudio,
+  regiaoNova,
+  rotuloEmEdicao,
   onAdicionar,
+  onAtualizar,
+  onExcluir,
+  onLimparSelecao,
+  avancarAuto,
+  onAvancarAutoChange,
+  destinoAuto,
+  onDestinoAutoChange,
 }: FormularioRotulacaoProps) {
   const uid = useId();
   const idAudio = `${uid}-audio`;
@@ -50,26 +78,39 @@ export default function FormularioRotulacao({
   const idCerteza = `${uid}-certeza`;
   const idCompleto = `${uid}-completo`;
   const idComentario = `${uid}-comentario`;
+  const idAvancar = `${uid}-avancar`;
 
   const [texto, setTexto] = useState("");
   const [tipo, setTipo] = useState<TipoVocalizacao>("chamado");
   const [certeza, setCerteza] = useState<CertezaIdentificacao>("certa");
   const [completo, setCompleto] = useState<CompletudeRotulacao>("completo");
   const [comentario, setComentario] = useState("");
-  const [avancarAuto, setAvancarAuto] = useState(false);
-  const [destinoAuto, setDestinoAuto] = useState<DestinoAuto>("proximoSemRotulo");
   const [enviando, setEnviando] = useState(false);
   const [erro, setErro] = useState<string | null>(null);
 
-  // Ao trocar de áudio (pelo formulário ou pela barra lateral), limpa o que foi
-  // digitado para não rotular o áudio novo com o texto do anterior.
-  // tipo / certeza / completo continuam como estavam para agilizar a rotulação.
   const [audioAnterior, setAudioAnterior] = useState(audioAtualId);
   if (audioAnterior !== audioAtualId) {
     setAudioAnterior(audioAtualId);
     setTexto("");
     setComentario("");
     setErro(null);
+  }
+
+  const idEdicao = rotuloEmEdicao?.id ?? null;
+  const [idEdicaoAnterior, setIdEdicaoAnterior] = useState<string | null>(idEdicao);
+  if (idEdicaoAnterior !== idEdicao) {
+    setIdEdicaoAnterior(idEdicao);
+    setErro(null);
+    if (rotuloEmEdicao) {
+      setTexto(rotuloEmEdicao.texto);
+      setTipo(rotuloEmEdicao.tipo);
+      setCerteza(rotuloEmEdicao.certeza);
+      setCompleto(rotuloEmEdicao.completo);
+      setComentario(rotuloEmEdicao.comentario);
+    } else {
+      setTexto("");
+      setComentario("");
+    }
   }
 
   const enviar = async (evento: FormEvent<HTMLFormElement>) => {
@@ -80,21 +121,20 @@ export default function FormularioRotulacao({
     setErro(null);
     setEnviando(true);
     try {
-      await onAdicionar({
+      const dados: DadosRotulo = {
         texto: textoLimpo,
         tipo,
         certeza,
         completo,
         comentario: comentario.trim(),
-      });
+      };
+      if (rotuloEmEdicao) {
+        await onAtualizar(rotuloEmEdicao.id, dados);
+      } else {
+        await onAdicionar(dados, regiaoNova ?? undefined);
+      }
       setTexto("");
       setComentario("");
-
-      if (avancarAuto) {
-        const destino =
-          destinoAuto === "proximo" ? proximoId : proximoNaoRotuladoId;
-        if (destino) onSelecionarAudio(destino);
-      }
     } catch (e) {
       setErro(e instanceof Error ? e.message : "Erro ao adicionar o rótulo.");
     } finally {
@@ -103,40 +143,84 @@ export default function FormularioRotulacao({
   };
 
   return (
-    <form className={styles.form} onSubmit={(e) => void enviar(e)}>
-      <div className={styles.nav}>
-        <button
+    <form
+      className={`liquid-glass ${styles.form}`}
+      aria-label="Formulário de rotulação"
+      onSubmit={(e) => void enviar(e)}
+    >
+      <nav className={styles.nav} aria-label="Navegar entre áudios">
+        <GlassButton
           type="button"
+          variant="secondary"
+          size="sm"
           className={styles.navBtn}
           disabled={!anteriorNaoRotuladoId}
           onClick={() => anteriorNaoRotuladoId && onSelecionarAudio(anteriorNaoRotuladoId)}
         >
-          ⏮ Anterior sem rótulo
-        </button>
-        <button
+          <span aria-hidden="true">⏮</span> Anterior sem rótulo
+        </GlassButton>
+        <GlassButton
           type="button"
+          variant="secondary"
+          size="sm"
           className={styles.navBtn}
           disabled={!anteriorId}
           onClick={() => anteriorId && onSelecionarAudio(anteriorId)}
         >
-          ◀ Anterior
-        </button>
-        <button
+          <span aria-hidden="true">◀</span> Anterior
+        </GlassButton>
+        <GlassButton
           type="button"
+          variant="secondary"
+          size="sm"
           className={styles.navBtn}
           disabled={!proximoId}
           onClick={() => proximoId && onSelecionarAudio(proximoId)}
         >
-          Próximo ▶
-        </button>
-        <button
+          Próximo <span aria-hidden="true">▶</span>
+        </GlassButton>
+        <GlassButton
           type="button"
+          variant="secondary"
+          size="sm"
           className={styles.navBtn}
           disabled={!proximoNaoRotuladoId}
           onClick={() => proximoNaoRotuladoId && onSelecionarAudio(proximoNaoRotuladoId)}
         >
-          Próximo sem rótulo ⏭
-        </button>
+          Próximo sem rótulo <span aria-hidden="true">⏭</span>
+        </GlassButton>
+      </nav>
+
+      {}
+      <div
+        className={`${styles.selecao} ${
+          erro ? styles.selecaoErro : !rotuloEmEdicao && !regiaoNova ? styles.selecaoVazia : ""
+        }`}
+        role={erro ? "alert" : "status"}
+      >
+        <span className={styles.selecaoTexto}>
+          {erro
+            ? erro
+            : rotuloEmEdicao
+              ? `Editando "${rotuloEmEdicao.texto}"${
+                  temRegiao(rotuloEmEdicao)
+                    ? ` · ${formatarRegiao(rotuloEmEdicao)}`
+                    : ""
+                }`
+              : regiaoNova
+                ? `Caixinha marcada · ${formatarRegiao(regiaoNova)}`
+                : "Arraste no espectrograma para marcar um pio"}
+        </span>
+        {!erro && (rotuloEmEdicao || regiaoNova) && (
+          <button
+            type="button"
+            className={styles.botaoLink}
+            disabled={enviando}
+            onClick={onLimparSelecao}
+          >
+            {rotuloEmEdicao ? "Cancelar edição" : "Remover caixinha"}
+          </button>
+        )}
       </div>
 
       <div className={styles.grade}>
@@ -146,7 +230,7 @@ export default function FormularioRotulacao({
           </label>
           <select
             id={idAudio}
-            className={styles.input}
+            className={`liquid-input ${styles.input}`}
             value={audioAtualId}
             onChange={(e) => onSelecionarAudio(e.target.value)}
           >
@@ -165,10 +249,11 @@ export default function FormularioRotulacao({
           <input
             id={idTexto}
             type="text"
-            className={styles.input}
+            className={`liquid-input ${styles.input}`}
             value={texto}
             placeholder="Ex.: espécie ou som"
             autoComplete="off"
+            data-campo-rotulo=""
             disabled={enviando}
             onChange={(e) => setTexto(e.target.value)}
           />
@@ -180,7 +265,7 @@ export default function FormularioRotulacao({
           </label>
           <select
             id={idTipo}
-            className={styles.input}
+            className={`liquid-input ${styles.input}`}
             value={tipo}
             onChange={(e) => setTipo(e.target.value as TipoVocalizacao)}
           >
@@ -195,7 +280,7 @@ export default function FormularioRotulacao({
           </label>
           <select
             id={idCerteza}
-            className={styles.input}
+            className={`liquid-input ${styles.input}`}
             value={certeza}
             onChange={(e) => setCerteza(e.target.value as CertezaIdentificacao)}
           >
@@ -210,7 +295,7 @@ export default function FormularioRotulacao({
           </label>
           <select
             id={idCompleto}
-            className={styles.input}
+            className={`liquid-input ${styles.input}`}
             value={completo}
             onChange={(e) => setCompleto(e.target.value as CompletudeRotulacao)}
           >
@@ -226,7 +311,7 @@ export default function FormularioRotulacao({
           <input
             id={idComentario}
             type="text"
-            className={styles.input}
+            className={`liquid-input ${styles.input}`}
             value={comentario}
             placeholder="Opcional"
             autoComplete="off"
@@ -236,39 +321,64 @@ export default function FormularioRotulacao({
         </div>
 
         <div className={styles.acao}>
-          <label className={styles.auto}>
-            <input
-              type="checkbox"
-              checked={avancarAuto}
-              onChange={(e) => setAvancarAuto(e.target.checked)}
-            />
-            Avançar
-          </label>
-          <select
-            className={styles.selectPequeno}
-            aria-label="Para onde avançar depois de adicionar"
-            value={destinoAuto}
-            disabled={!avancarAuto}
-            onChange={(e) => setDestinoAuto(e.target.value as DestinoAuto)}
-          >
-            <option value="proximoSemRotulo">Próx. sem rótulo</option>
-            <option value="proximo">Próximo</option>
-          </select>
-          <button
+          {rotuloEmEdicao ? (
+            <GlassButton
+              type="button"
+              variant="danger"
+              size="sm"
+              className={styles.botaoPerigo}
+              disabled={enviando}
+              onClick={() => onExcluir(rotuloEmEdicao)}
+            >
+              Excluir
+            </GlassButton>
+          ) : (
+            <>
+              <div
+                className={styles.auto}
+                title="Quando o áudio terminar de tocar, abre o próximo automaticamente. Você pode adicionar quantos rótulos quiser antes disso."
+              >
+                <GlassSwitch
+                  id={idAvancar}
+                  checked={avancarAuto}
+                  onChange={onAvancarAutoChange}
+                  ariaLabel="Avançar para o próximo áudio quando este terminar de tocar"
+                />
+                <label htmlFor={idAvancar} className="cursor-pointer">
+                  Avançar ao fim
+                </label>
+              </div>
+              <select
+                className={`liquid-input ${styles.selectPequeno}`}
+                aria-label="Para onde avançar quando o áudio terminar"
+                value={destinoAuto}
+                disabled={!avancarAuto}
+                onChange={(e) => onDestinoAutoChange(e.target.value as DestinoAuto)}
+              >
+                <option value="proximoSemRotulo">Próx. sem rótulo</option>
+                <option value="proximo">Próximo</option>
+              </select>
+            </>
+          )}
+          <GlassButton
             type="submit"
+            variant="primary"
+            size="sm"
             className={styles.adicionar}
             disabled={enviando || !texto.trim()}
+            aria-busy={enviando}
           >
-            {enviando ? "Adicionando..." : "Adicionar rótulo"}
-          </button>
+            {enviando
+              ? rotuloEmEdicao
+                ? "Salvando..."
+                : "Adicionando..."
+              : rotuloEmEdicao
+                ? "Salvar alterações"
+                : "Adicionar rótulo"}
+          </GlassButton>
         </div>
       </div>
 
-      {erro && (
-        <div role="alert" className={styles.erro}>
-          {erro}
-        </div>
-      )}
     </form>
   );
 }

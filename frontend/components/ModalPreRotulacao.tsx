@@ -1,4 +1,7 @@
-import React, { useState } from 'react';
+"use client";
+
+import React, { useRef, useState } from 'react';
+import { GlassButton, GlassModal } from '@/components/expo-glass-effect';
 
 interface ModalProps {
   isOpen: boolean;
@@ -9,43 +12,55 @@ interface ModalProps {
 
 export default function ModalPreRotulacao({ isOpen, onClose, onConfirm, nomeAudio }: ModalProps) {
   const [rotulo, setRotulo] = useState('');
-
-  if (!isOpen) return null;
+  const inputRef = useRef<HTMLInputElement>(null);
 
   return (
-    <div className="fixed inset-0 bg-black bg-opacity-50 flex justify-center items-center z-50">
-      <div className="bg-white p-6 rounded-lg shadow-xl w-96 text-black">
-        <h2 className="text-xl font-bold mb-4">Pré-rotulação de Áudio</h2>
-        <p className="mb-4 text-sm text-gray-600">
-          Upload de <strong>{nomeAudio}</strong> concluído com sucesso. Confirme os dados iniciais.
-        </p>
-        
-        <div className="mb-6">
-          <label className="block text-sm font-medium mb-1">Rótulo inicial:</label>
-          <input 
-            type="text" 
-            value={rotulo}
-            onChange={(e) => setRotulo(e.target.value)}
-            className="w-full border border-gray-300 rounded p-2 focus:outline-none focus:ring-2 focus:ring-blue-500" 
-            placeholder="Ex: Entrevista 01" 
-          />
-        </div>
-
-        <div className="flex justify-end gap-2">
-          <button 
-            onClick={onClose} 
-            className="px-4 py-2 bg-gray-200 text-gray-800 rounded hover:bg-gray-300 transition-colors"
-          >
+    <GlassModal
+      open={isOpen}
+      onClose={onClose}
+      title="Pré-rotulação de Áudio"
+      initialFocusRef={inputRef}
+      icon={
+        <svg className="h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.8} d="M7 7h.01M7 3h5a1.99 1.99 0 011.414.586l7 7a2 2 0 010 2.828l-5 5a2 2 0 01-2.828 0l-7-7A2 2 0 013 12V7a4 4 0 014-4z" />
+        </svg>
+      }
+      description={
+        <>
+          Upload de <strong className="text-slate-800">{nomeAudio}</strong> concluído com sucesso. Confirme os dados iniciais.
+        </>
+      }
+      footer={
+        <>
+          <GlassButton type="button" variant="secondary" size="sm" onClick={onClose}>
             Cancelar
-          </button>
-          <button 
-            onClick={() => onConfirm(rotulo)} 
-            className="px-4 py-2 bg-blue-600 text-white rounded hover:bg-blue-700 transition-colors"
-          >
+          </GlassButton>
+          <GlassButton type="submit" form="pre-rotulacao-form" variant="indigo" size="sm">
             Confirmar
-          </button>
-        </div>
-      </div>
-    </div>
+          </GlassButton>
+        </>
+      }
+    >
+      <form
+        id="pre-rotulacao-form"
+        onSubmit={(e) => {
+          e.preventDefault();
+          onConfirm(rotulo);
+        }}
+      >
+        <label htmlFor="pre-rotulacao-input" className="block text-xs font-semibold text-slate-700 mb-1.5">
+          Rótulo inicial
+        </label>
+        <input
+          ref={inputRef}
+          id="pre-rotulacao-input"
+          type="text"
+          value={rotulo}
+          onChange={(e) => setRotulo(e.target.value)}
+          className="liquid-input h-9 px-3 text-sm"
+          placeholder="Ex: Entrevista 01"
+        />
+      </form>
+    </GlassModal>
   );
 }

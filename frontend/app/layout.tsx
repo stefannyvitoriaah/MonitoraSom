@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
 import { SoundProvider } from "@/contexts/SoundContext";
 import { LayoutProvider } from "@/contexts/LayoutContext";
+import { FeedbackProvider } from "@/contexts/FeedbackContext";
 import "./globals.css";
 
 const geistSans = Geist({
@@ -27,7 +28,9 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
     >
       <body className="min-h-full flex flex-col">
         <SoundProvider>
-          <LayoutProvider>{children}</LayoutProvider>
+          <FeedbackProvider>
+            <LayoutProvider>{children}</LayoutProvider>
+          </FeedbackProvider>
         </SoundProvider>
       </body>
     </html>

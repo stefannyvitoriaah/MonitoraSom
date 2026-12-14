@@ -1,0 +1,10 @@
+-- AlterTable
+ALTER TABLE "rotulos"
+    ADD COLUMN "tipo" TEXT NOT NULL DEFAULT 'chamado',
+    ADD COLUMN "certeza" TEXT NOT NULL DEFAULT 'certa',
+    ADD COLUMN "completo" TEXT NOT NULL DEFAULT 'completo',
+    ADD COLUMN "comentario" TEXT NOT NULL DEFAULT '',
+    ADD COLUMN "tempoInicio" DOUBLE PRECISION,
+    ADD COLUMN "tempoFim" DOUBLE PRECISION,
+    ADD COLUMN "freqMinHz" DOUBLE PRECISION,
+    ADD COLUMN "freqMaxHz" DOUBLE PRECISION;
