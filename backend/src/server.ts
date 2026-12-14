@@ -71,10 +71,17 @@ async function analisarArquivoComIA(
   return response.data;
 }
 
+function escaparCsv(valor: string): string {
+  return `"${valor.replace(/"/g, '""')}"`;
+}
+
 app.get('/', (req, res) => {
   res.json({ message: 'API do MonitoraSom rodando perfeitamente!' });
 });
 
+// ==========================================
+// Rota GET para Listagem e Busca de Áudios
+// ==========================================
 app.get('/api/audios', async (req, res) => {
   try {
     const search =
@@ -126,47 +133,9 @@ app.get('/api/audios', async (req, res) => {
   }
 });
 
-
-
-
 // ==========================================
-// Rota POST para Recebimento/Upload (Issue #19)
+// Exportação de áudios JSON / CSV (deve ficar antes de /api/audios/:id)
 // ==========================================
-
-app.post('/api/audios', upload.single('file'), async (req, res) => {
-  try {
-    if (!req.file) {
-      return res.status(400).json({ error: 'Nenhum arquivo foi enviado. Use o campo "file".' });
-    }
-
-    const nomeOriginal = req.body.nomeOriginal || req.file.originalname;
-    const caminhoServidor = `uploads/${req.file.filename}`;
-
-    const novoAudio = await prisma.audio.create({
-      data: {
-        nomeOriginal,
-        caminhoServidor
-      }
-    });
-
-    return res.status(201).json({
-      message: 'Arquivo recebido e registrado com sucesso!',
-      audio: novoAudio
-    });
-  } catch (error) {
-    console.error('Erro ao realizar upload do áudio:', error);
-    return res.status(500).json({ error: 'Erro interno do servidor ao salvar o arquivo.' });
-  }
-});
-
-// ==========================================
-// Exportação de áudios em JSON 
-// ==========================================
-
-// ==========================================
-// Exportação de áudios JSON / CSV
-// ==========================================
-
 app.get('/api/audios/export', async (req, res) => {
   try {
     const { format } = req.query;
@@ -180,149 +149,78 @@ app.get('/api/audios/export', async (req, res) => {
       }
     });
 
-
-    // ==========================
-    // Exportação JSON
-    // ==========================
-
     if (format === 'json') {
-
       res.setHeader(
         'Content-Disposition',
         'attachment; filename="audios-export.json"'
       );
-
-      res.setHeader(
-        'Content-Type',
-        'application/json'
-      );
-
+      res.setHeader('Content-Type', 'application/json; charset=utf-8');
       return res.status(200).json(audios);
     }
 
-
-
-    // ==========================
-    // Exportação CSV
-    // ==========================
-
     if (format === 'csv') {
-
-      let csv =
-        'audio_id,nomeOriginal,caminhoServidor,dataEnvio,rotulo\n';
-
+      let csv = 'audio_id,nomeOriginal,descricao,caminhoServidor,dataEnvio,rotulo\n';
 
       audios.forEach((audio) => {
+        const base = [
+          escaparCsv(audio.id),
+          escaparCsv(audio.nomeOriginal),
+          escaparCsv(audio.descricao ?? ''),
+          escaparCsv(audio.caminhoServidor),
+          escaparCsv(audio.dataEnvio.toISOString()),
+        ].join(',');
 
         if (audio.rotulos.length === 0) {
-
-          csv +=
-            `"${audio.id}","${audio.nomeOriginal}","${audio.caminhoServidor}","${audio.dataEnvio}",""\n`;
-
+          csv += `${base},""\n`;
         } else {
-
           audio.rotulos.forEach((rotulo) => {
-
-            csv +=
-              `"${audio.id}","${audio.nomeOriginal}","${audio.caminhoServidor}","${audio.dataEnvio}","${rotulo.texto}"\n`;
-
+            csv += `${base},${escaparCsv(rotulo.texto)}\n`;
           });
-
         }
-
       });
-
 
       res.setHeader(
         'Content-Disposition',
         'attachment; filename="audios-export.csv"'
       );
-
-      res.setHeader(
-        'Content-Type',
-        'text/csv'
-      );
-
-
+      res.setHeader('Content-Type', 'text/csv; charset=utf-8');
       return res.status(200).send(csv);
     }
-
-
 
     return res.status(400).json({
       error: 'Formato inválido. Use format=json ou format=csv.'
     });
-
-
   } catch (error) {
-
-    console.error(
-      'Erro ao exportar áudios:',
-      error
-    );
-
+    console.error('Erro ao exportar áudios:', error);
     return res.status(500).json({
       error: 'Erro interno do servidor ao exportar áudios.'
     });
-
   }
 });
 
 // ==========================================
-// Rota GET para Detalhes de um Áudio Específico (Issue #54)
+// Rota POST para Recebimento/Upload + Análise automática por IA
 // ==========================================
-app.get('/api/audios/:id', async (req, res) => {
+app.post('/api/audios', upload.single('file'), async (req, res) => {
   try {
-    const { id } = req.params;
-
-    const audio = await prisma.audio.findUnique({
-      where: { id },
-      include: {
-        rotulos: true
-      }
-    });
-
-    if (!audio) {
-      return res.status(404).json({ error: 'Áudio não encontrado.' });
-    }
-
-    return res.status(200).json(audio);
-  } catch (error) {
-    console.error('Erro ao buscar detalhes do áudio:', error);
-    return res.status(500).json({
-      error: 'Erro interno do servidor ao buscar o áudio.'
-    });
-  }
-});
-
-// ==================================================
-//         Endpoint de Download (Isuue 68)
-// ==================================================
-app.get('/api/audios/:id/download', async (req, res) => {
-  try {
-    const { id } = req.params;
-
-    const audio = await prisma.audio.findUnique({
-      where: { id }
-    });
-
-    if (!audio) {
-      return res.status(404).json({
-        error: 'Áudio não encontrado.'
+    const file = req.file;
+    if (!file) {
+      return res.status(400).json({
+        error: 'Nenhum arquivo foi enviado. Use o campo "file".'
       });
     }
 
     const tituloInformado =
       typeof req.body.nomeOriginal === 'string' ? req.body.nomeOriginal.trim() : '';
-    let nomeOriginal = tituloInformado || req.file.originalname;
+    let nomeOriginal = tituloInformado || file.originalname;
     let descricao: string | null = null;
     let iaAnalisada = false;
 
-    const caminhoServidor = `uploads/${req.file.filename}`;
+    const caminhoServidor = `uploads/${file.filename}`;
 
     // Analisa o áudio automaticamente via microserviço de IA com fallback seguro
     try {
-      const analise = await analisarArquivoComIA(req.file.path, req.file.originalname);
+      const analise = await analisarArquivoComIA(file.path, file.originalname);
       if (!tituloInformado && analise.titulo?.trim()) {
         nomeOriginal = analise.titulo.trim();
       }
@@ -353,16 +251,82 @@ app.get('/api/audios/:id/download', async (req, res) => {
       iaAnalisada
     });
   } catch (error) {
-
-    console.error('Erro ao baixar áudio:', error);
-
+    console.error('Erro ao realizar upload do áudio:', error);
     return res.status(500).json({
-      error: 'Erro interno do servidor.'
+      error: 'Erro interno do servidor ao salvar o arquivo.'
     });
-
   }
 });
 
+// ==========================================
+// Rota GET para Detalhes de um Áudio Específico (Issue #54)
+// ==========================================
+app.get('/api/audios/:id', async (req, res) => {
+  try {
+    const { id } = req.params;
+
+    const audio = await prisma.audio.findUnique({
+      where: { id },
+      include: {
+        rotulos: true
+      }
+    });
+
+    if (!audio) {
+      return res.status(404).json({ error: 'Áudio não encontrado.' });
+    }
+
+    return res.status(200).json(audio);
+  } catch (error) {
+    console.error('Erro ao buscar detalhes do áudio:', error);
+    return res.status(500).json({
+      error: 'Erro interno do servidor ao buscar o áudio.'
+    });
+  }
+});
+
+// ==========================================
+// Endpoint de Download de Áudio (Issue #68)
+// ==========================================
+app.get('/api/audios/:id/download', async (req, res) => {
+  try {
+    const { id } = req.params;
+
+    const audio = await prisma.audio.findUnique({
+      where: { id }
+    });
+
+    if (!audio) {
+      return res.status(404).json({ error: 'Áudio não encontrado.' });
+    }
+
+    const caminhoAbsoluto = path.resolve(__dirname, '..', audio.caminhoServidor);
+    if (!caminhoAbsoluto.startsWith(uploadDir) || !fs.existsSync(caminhoAbsoluto)) {
+      return res.status(404).json({
+        error: 'Arquivo físico do áudio não encontrado no servidor.'
+      });
+    }
+
+    const extensao = path.extname(caminhoAbsoluto);
+    const nomeHigienizado =
+      audio.nomeOriginal.replace(/[\\/:*?"<>|]+/g, '_').trim() || 'audio';
+    const nomeDownload =
+      extensao && !nomeHigienizado.toLowerCase().endsWith(extensao.toLowerCase())
+        ? `${nomeHigienizado}${extensao}`
+        : nomeHigienizado;
+
+    return res.download(caminhoAbsoluto, nomeDownload);
+  } catch (error) {
+    console.error('Erro ao baixar áudio:', error);
+    return res.status(500).json({
+      error: 'Erro interno do servidor ao baixar o áudio.'
+    });
+  }
+});
+
+// ==========================================
+// Rota POST para Analisar / Reanalisar um Áudio Existente com IA (Issue #78)
+// ==========================================
 app.post('/api/audios/:id/analisar', async (req, res) => {
   try {
     const { id } = req.params;
@@ -421,6 +385,9 @@ app.post('/api/audios/:id/analisar', async (req, res) => {
   }
 });
 
+// ==========================================
+// Rota DELETE de Áudios (com limpeza do arquivo físico)
+// ==========================================
 app.delete('/api/audios/:id', async (req, res) => {
   try {
     const { id } = req.params;
@@ -437,7 +404,6 @@ app.delete('/api/audios/:id', async (req, res) => {
       where: { id }
     });
 
-    // Remove também o arquivo físico do disco para não acumular arquivos órfãos
     const caminhoAbsoluto = path.resolve(__dirname, '..', audio.caminhoServidor);
     if (caminhoAbsoluto.startsWith(uploadDir) && fs.existsSync(caminhoAbsoluto)) {
       fs.promises.unlink(caminhoAbsoluto).catch((err) => {
@@ -456,6 +422,9 @@ app.delete('/api/audios/:id', async (req, res) => {
   }
 });
 
+// ==========================================
+// Rota PUT para Atualização de Áudios (Título e/ou Descrição)
+// ==========================================
 app.put('/api/audios/:id', async (req, res) => {
   try {
     const { id } = req.params;
@@ -512,6 +481,9 @@ app.put('/api/audios/:id', async (req, res) => {
   }
 });
 
+// ==========================================
+// Rotas CRUD de Rótulos + Região no Espectrograma
+// ==========================================
 const TIPOS = ['chamado', 'canto'];
 const CERTEZAS = ['certa', 'incerta'];
 const COMPLETUDES = ['completo', 'incompleto'];
