@@ -21,6 +21,8 @@ services:
       - ./backend:/app
     environment:
       - DATABASE_URL=postgresql://monitorasom_user:monitorasom_password@db:5432/monitorasom_db?schema=public
+      - MICROSERVICE_URL=http://microservice:8000
+      - GEMINI_MODEL=${GEMINI_MODEL:-gemini-3.5-flash-lite}
     depends_on:
       - db
       - microservice
@@ -33,6 +35,9 @@ services:
       - "8000:8000"
     volumes:
       - ./microservice:/app
+    environment:
+      - GEMINI_API_KEY=${GEMINI_API_KEY:-}
+      - GEMINI_MODEL=${GEMINI_MODEL:-gemini-2.5-flash}
 
   db:
     image: postgres:15-alpine

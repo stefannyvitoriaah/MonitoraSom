@@ -7,6 +7,7 @@ import {
 export interface AudioRecord {
   id: string;
   nomeOriginal: string;
+  descricao?: string | null;
   caminhoServidor: string;
   dataEnvio: string;
 }
@@ -14,6 +15,7 @@ export interface AudioRecord {
 export interface UploadAudioResponse {
   message: string;
   audio: AudioRecord;
+  iaAnalisada?: boolean;
 }
 
 export interface AudioResponse {
@@ -22,7 +24,6 @@ export interface AudioResponse {
 }
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:3333";
-
 
 export async function uploadAudio(file: File): Promise<UploadAudioResponse> {
   const formData = new FormData();
@@ -42,7 +43,6 @@ export async function uploadAudio(file: File): Promise<UploadAudioResponse> {
   return data as UploadAudioResponse;
 }
 
-
 export async function listarAudios(): Promise<AudioRecord[]> {
   const response = await fetch(`${API_URL}/api/audios`);
 
@@ -55,12 +55,10 @@ export async function listarAudios(): Promise<AudioRecord[]> {
   return data as AudioRecord[];
 }
 
-
 export async function renomearAudio(
   id: string,
   nomeOriginal: string
 ): Promise<AudioResponse> {
-
   const response = await fetch(`${API_URL}/api/audios/${id}`, {
     method: "PUT",
     headers: {
@@ -71,28 +69,21 @@ export async function renomearAudio(
     }),
   });
 
-
   const data = await response.json().catch(() => ({}));
-
 
   if (!response.ok) {
     throw new Error(data.error || "Erro ao renomear áudio.");
   }
 
-
   return data as AudioResponse;
 }
 
-
 export async function excluirAudio(id: string): Promise<void> {
-
   const response = await fetch(`${API_URL}/api/audios/${id}`, {
     method: "DELETE",
   });
 
-
   const data = await response.json().catch(() => ({}));
-
 
   if (!response.ok) {
     throw new Error(data.error || "Erro ao excluir áudio.");
@@ -197,6 +188,7 @@ export async function baixarAudios(
 
   return resultado;
 }
+
 export async function buscarDadosExportacao(): Promise<AudioComRotulos[]> {
   const audios = await listarAudiosComRotulos();
   return audios.map((audio) => ({ ...audio, rotulos: audio.rotulos ?? [] }));
@@ -211,6 +203,7 @@ export function calcularResumoExportacao(
     arquivosSemRotulos: audios.filter((a) => a.rotulos.length === 0).length,
   };
 }
+
 export function gerarJsonExportacao(audios: AudioComRotulos[]): string {
   const resumo = calcularResumoExportacao(audios);
   return JSON.stringify(
@@ -223,6 +216,7 @@ export function gerarJsonExportacao(audios: AudioComRotulos[]): string {
       audios: audios.map((audio) => ({
         id: audio.id,
         nomeOriginal: audio.nomeOriginal,
+        descricao: audio.descricao ?? null,
         caminhoServidor: audio.caminhoServidor,
         dataEnvio: audio.dataEnvio,
         rotulos: audio.rotulos.map((rotulo) => ({
@@ -242,11 +236,16 @@ function escaparCsv(valor: string): string {
 
 export function gerarCsvExportacao(audios: AudioComRotulos[]): string {
   const linhas: string[][] = [
-    ["audio_id", "nome_original", "data_envio", "rotulo_id", "rotulo"],
+    ["audio_id", "nome_original", "descricao", "data_envio", "rotulo_id", "rotulo"],
   ];
 
   for (const audio of audios) {
-    const base = [audio.id, audio.nomeOriginal, audio.dataEnvio];
+    const base = [
+      audio.id,
+      audio.nomeOriginal,
+      audio.descricao ?? "",
+      audio.dataEnvio,
+    ];
 
     if (audio.rotulos.length === 0) {
       linhas.push([...base, "", ""]);
@@ -260,6 +259,7 @@ export function gerarCsvExportacao(audios: AudioComRotulos[]): string {
     "\uFEFF" + linhas.map((l) => l.map(escaparCsv).join(",")).join("\r\n")
   );
 }
+
 export function exportarMetadados(
   formato: FormatoExportacao,
   audios: AudioComRotulos[]

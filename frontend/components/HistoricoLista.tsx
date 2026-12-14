@@ -13,7 +13,11 @@ import {
   GlassSkeleton,
   GlassView,
 } from "@/components/expo-glass-effect";
-import { editarAudio, excluirAudio } from "@/services/audioActionsService";
+import {
+  analisarAudioComIA,
+  editarAudio,
+  excluirAudio,
+} from "@/services/audioActionsService";
 import {
   baixarAudio,
   baixarAudios,
@@ -50,7 +54,7 @@ function formatarData(iso: string): string {
 function normalizar(texto: string): string {
   return texto
     .normalize("NFD")
-    .replace(/[̀-ͯ]/g, "")
+    .replace(/[\u0300-\u036f]/g, "")
     .toLowerCase()
     .trim();
 }
@@ -80,6 +84,20 @@ function IconeDownload({ className = "w-4 h-4" }: { className?: string }) {
     </svg>
   );
 }
+
+function IconeIA({ className = "w-4 h-4" }: { className?: string }) {
+  return (
+    <svg className={className} fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+      <path
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        strokeWidth={1.8}
+        d="M9.813 15.904L9 18.75l-.813-2.846a4.5 4.5 0 00-3.09-3.09L2.25 12l2.846-.813a4.5 4.5 0 003.09-3.09L9 5.25l.813 2.846a4.5 4.5 0 003.09 3.09L15.75 12l-2.846.813a4.5 4.5 0 00-3.09 3.09zM18.259 8.715L18 9.75l-.259-1.035a3.375 3.375 0 00-2.455-2.456L14.25 6l1.036-.259a3.375 3.375 0 002.455-2.456L18 2.25l.259 1.035a3.375 3.375 0 002.456 2.456L21.75 6l-1.035.259a3.375 3.375 0 00-2.456 2.456z"
+      />
+    </svg>
+  );
+}
+
 function Spinner({ className = "w-4 h-4" }: { className?: string }) {
   return (
     <svg className={`${className} animate-spin`} fill="none" viewBox="0 0 24 24" aria-hidden="true">
@@ -193,6 +211,7 @@ export default function HistoricoLista({ onTotalChange }: HistoricoListaProps) {
   const [idEditando, setIdEditando] = useState<string | null>(null);
   const [nomeEditado, setNomeEditado] = useState("");
   const [idEmAcao, setIdEmAcao] = useState<string | null>(null);
+  const [idAnalisando, setIdAnalisando] = useState<string | null>(null);
 
   const [formatoExportando, setFormatoExportando] =
     useState<FormatoExportacao | null>(null);
@@ -250,6 +269,7 @@ export default function HistoricoLista({ onTotalChange }: HistoricoListaProps) {
     return audios.filter(
       (audio) =>
         normalizar(audio.nomeOriginal).includes(termo) ||
+        (audio.descricao ? normalizar(audio.descricao).includes(termo) : false) ||
         audio.rotulos.some((r) => normalizar(r.texto).includes(termo))
     );
   }, [audios, termo]);
@@ -343,7 +363,6 @@ export default function HistoricoLista({ onTotalChange }: HistoricoListaProps) {
   async function exportar(formato: FormatoExportacao) {
     setFormatoExportando(formato);
     try {
-      // Rebusca para exportar o estado mais recente dos rótulos
       const dadosAtuais = (await buscarDadosExportacao()).filter((a) =>
         selecionados.has(a.id)
       );
@@ -387,6 +406,38 @@ export default function HistoricoLista({ onTotalChange }: HistoricoListaProps) {
       void playSound("error");
     } finally {
       setIdBaixando(null);
+    }
+  }
+
+  async function analisarComIA(audio: AudioComRotulos) {
+    setIdAnalisando(audio.id);
+    try {
+      const atualizado = await analisarAudioComIA(audio.id, true);
+      setAudios((atuais) =>
+        atuais.map((a) =>
+          a.id === audio.id
+            ? {
+                ...a,
+                nomeOriginal: atualizado.nomeOriginal,
+                descricao: atualizado.descricao ?? null,
+              }
+            : a
+        )
+      );
+      window.dispatchEvent(new Event("audios:atualizados"));
+      sucesso(
+        `Título e descrição gerados para "${atualizado.nomeOriginal}".`,
+        "Análise da IA concluída"
+      );
+      void playSound("success");
+    } catch (error) {
+      notificarErro(
+        mensagemDeErro(error, "Erro ao analisar o áudio com IA."),
+        "Falha na análise de IA"
+      );
+      void playSound("error");
+    } finally {
+      setIdAnalisando(null);
     }
   }
 
@@ -514,8 +565,8 @@ export default function HistoricoLista({ onTotalChange }: HistoricoListaProps) {
                 setBusca("");
               }
             }}
-            placeholder="Buscar por nome ou rótulo"
-            aria-label="Buscar áudios por nome ou rótulo"
+            placeholder="Buscar por título, descrição ou rótulo"
+            aria-label="Buscar áudios por título, descrição ou rótulo"
             disabled={carregando && audios.length === 0}
             className="liquid-input h-10 pl-9 pr-9 text-sm [&::-webkit-search-cancel-button]:hidden"
           />
@@ -664,7 +715,7 @@ export default function HistoricoLista({ onTotalChange }: HistoricoListaProps) {
             aria-label="Selecionar todos os áudios"
             className="w-4 h-4 accent-[#4F46E5] cursor-pointer"
           />
-          Nome original
+          Título e descrição
         </label>
         <span>Data de envio</span>
         <span>Rótulos</span>
@@ -703,7 +754,7 @@ export default function HistoricoLista({ onTotalChange }: HistoricoListaProps) {
             title="Nenhum áudio encontrado"
             description={
               <>
-                Nada corresponde a <strong className="text-slate-800">&quot;{busca.trim()}&quot;</strong>. Tente outro nome ou rótulo.
+                Nada corresponde a <strong className="text-slate-800">&quot;{busca.trim()}&quot;</strong>. Tente outro título, descrição ou rótulo.
               </>
             }
             action={
@@ -719,7 +770,8 @@ export default function HistoricoLista({ onTotalChange }: HistoricoListaProps) {
         {audiosVisiveis.map((audio) => {
           const editando = idEditando === audio.id;
           const baixando = idBaixando === audio.id;
-          const ocupado = idEmAcao === audio.id || baixando;
+          const analisando = idAnalisando === audio.id;
+          const ocupado = idEmAcao === audio.id || baixando || analisando;
           const selecionado = selecionados.has(audio.id);
 
           return (
@@ -729,14 +781,14 @@ export default function HistoricoLista({ onTotalChange }: HistoricoListaProps) {
                 selecionado ? "bg-indigo-50/55" : ""
               } ${ocupado ? "opacity-70" : ""} ${GRID_COLUNAS}`}
             >
-              <div className="flex items-center gap-3 min-w-0">
+              <div className="flex items-start gap-3 min-w-0">
                 <input
                   type="checkbox"
                   checked={selecionado}
                   disabled={exportando}
                   onChange={() => alternarSelecao(audio.id)}
                   aria-label={`Selecionar ${audio.nomeOriginal}`}
-                  className="w-4 h-4 shrink-0 accent-[#4F46E5] cursor-pointer"
+                  className="w-4 h-4 mt-2 shrink-0 accent-[#4F46E5] cursor-pointer"
                 />
                 <div className="liquid-glass-tinted text-[#4F46E5] p-2 rounded-xl shrink-0">
                   <IconeMusica />
@@ -752,16 +804,31 @@ export default function HistoricoLista({ onTotalChange }: HistoricoListaProps) {
                       if (e.key === "Enter") void confirmarEdicao(audio);
                       if (e.key === "Escape") cancelarEdicao();
                     }}
-                    aria-label="Novo nome do áudio"
+                    aria-label="Novo título do áudio"
                     className="liquid-input h-9 px-3 text-sm"
                   />
                 ) : (
-                  <span
-                    title={audio.nomeOriginal}
-                    className="text-sm font-medium text-slate-800 truncate"
-                  >
-                    {audio.nomeOriginal}
-                  </span>
+                  <div className="min-w-0 flex-1">
+                    <span
+                      title={audio.nomeOriginal}
+                      className="block text-sm font-medium text-slate-800 truncate"
+                    >
+                      {audio.nomeOriginal}
+                    </span>
+                    {audio.descricao && (
+                      <div className="mt-1 flex items-start gap-1.5 min-w-0">
+                        <GlassBadge tone="cyan" className="shrink-0">
+                          IA
+                        </GlassBadge>
+                        <p
+                          title={audio.descricao}
+                          className="text-xs text-slate-600 line-clamp-2 min-w-0"
+                        >
+                          {audio.descricao}
+                        </p>
+                      </div>
+                    )}
+                  </div>
                 )}
               </div>
 
@@ -781,8 +848,8 @@ export default function HistoricoLista({ onTotalChange }: HistoricoListaProps) {
                       type="button"
                       variant="emerald"
                       size="icon"
-                      title="Salvar nome"
-                      aria-label="Salvar nome"
+                      title="Salvar título"
+                      aria-label="Salvar título"
                       disabled={ocupado}
                       onClick={() => void confirmarEdicao(audio)}
                     >
@@ -820,6 +887,22 @@ export default function HistoricoLista({ onTotalChange }: HistoricoListaProps) {
                         <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.8} d="M7 7h.01M7 3h5a1.99 1.99 0 011.414.586l7 7a2 2 0 010 2.828l-5 5a2 2 0 01-2.828 0l-7-7A2 2 0 013 12V7a4 4 0 014-4z" />
                       </svg>
                       Rotular
+                    </GlassButton>
+                    <GlassButton
+                      type="button"
+                      variant="plain"
+                      size="icon"
+                      title={
+                        audio.descricao
+                          ? "Reanalisar áudio com IA"
+                          : "Analisar áudio com IA"
+                      }
+                      aria-label={`Analisar ${audio.nomeOriginal} com IA`}
+                      disabled={ocupado}
+                      onClick={() => void analisarComIA(audio)}
+                      className="text-[#06B6D4]"
+                    >
+                      {analisando ? <Spinner /> : <IconeIA />}
                     </GlassButton>
                     <GlassButton
                       type="button"
